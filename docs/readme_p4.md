@@ -1,6 +1,6 @@
 # P4 Frontend — Sahi Shikayat (Civic Issue Triage PWA)
 
-Mobile-first React + Vite + Leaflet PWA for citizens to report civic issues and browse the live public issue map.
+Mobile-first React + Vite + Leaflet PWA for citizen reporting, live public map browsing, ward-officer triage, and suspicious-report review.
 
 ## Setup & Run
 
@@ -19,14 +19,9 @@ npm test
 npm run build
 ```
 
-## Screen 1 — Report an Issue
+## Screens Implemented
 
-- **Photo capture**: Take a photo via device camera (`capture="environment"`) or pick an existing image.
-- **Auto GPS**: Requests browser geolocation on load, shows accuracy, handles denied/timeout/unavailable states, and offers retry + manual coordinate fallback.
-- **Multilingual Note & Voice**: Free-text note plus `MediaRecorder` mic recording sent to `POST /transcribe`.
-- **Submission & Result Card**: Submits multipart form data to `POST /reports` and displays `category`, `severity`, `danger` badge (`DANGER TO LIFE`), `ticket_id`, `report_count`, photo check flags, and `reasons`.
-
-## Screen 2 — Public Map
-
-- **Leaflet + OpenStreetMap**: Fetches `GET /tickets` and plots severity-colored markers with a `report_count` badge and red pulsing animation for active `danger` tickets.
-- **Ticket Drawer**: Tapping any marker opens a responsive drawer showing `category`, `status`, `report_count`, live `SLA time left`, deduplicated `decision reasons` (enriched from `GET /tickets/{id}`), and Before/After photos.
+1. **Report Issue**: Photo capture/upload, auto GPS (`Retry GPS` + manual fallback), multilingual note + `MediaRecorder` voice note (`POST /transcribe`), `POST /reports`, and result card.
+2. **Public Map**: Leaflet + OpenStreetMap tiles plotting `GET /tickets` with severity-colored markers, pulsing red danger pins, `report_count` badges, and a tap-to-open ticket drawer (SLA countdown, decision reasons, Before/After photos).
+3. **Officer Dashboard**: Queue sorted by `priority_score` / `priority` with active danger tickets pinned on top, live SLA countdowns turning red when breached, status actions (`open`, `assigned`, `in_progress`, `resolved`) with after-photo upload on resolve, and an interactive Before/After photo slider.
+4. **Review Queue**: Lists `GET /review-queue`, renders fake-photo flags as chips alongside their plain-English reasons, and dispatches `approve`, `split`, and `reject` actions to `POST /review/{ticket_id}`.

@@ -376,3 +376,124 @@ export async function fetchTicketDetail(ticketId, { baseUrl, fetchImpl = fetch }
   }
   return data;
 }
+
+/**
+ * Sort tickets for the Officer Dashboard:
+ * 1) Active danger tickets pinned on top
+ * 2) Higher priority_score / priority first
+ * 3) Higher report_count as tie-breaker
+ */
+export function sortTicketsForDashboard(tickets) {
+  if (!Array.isArray(tickets)) return [];
+  return [...tickets].sort((a, b) => {
+    const aPinnedDanger = Boolean(a?.danger) && a?.status !== "resolved" && a?.status !== "rejected";
+    const bPinnedDanger = Boolean(b?.danger) && b?.status !== "resolved" && b?.status !== "rejected";
+    if (aPinnedDanger !== bPinnedDanger) return bPinnedDanger ? 1 : -1;
+
+    const aPriority = Number(a?.priority_score ?? a?.priority ?? 0);
+    const bPriority = Number(b?.priority_score ?? b?.priority ?? 0);
+    if (bPriority !== aPriority) return bPriority - aPriority;
+
+    return Number(b?.report_count ?? 1) - Number(a?.report_count ?? 1);
+  });
+}
+
+/**
+ * Extract deduplicated fake-photo flags [{ code, reason }] from a ticket and its linked reports.
+ */
+export function extractFakeFlags(ticket) {
+  if (!ticket || typeof ticket !== "object") return [];
+  const seen = new Set();
+  const flags = [];
+
+  const pushFlag = (item) => {
+    if (!item) return;
+    const code = String(typeof item === "string" ? item : item.code || "FLAG");
+    const reason = String(typeof item === "object" ? item.reason || "" : "").trim();
+    const key = `${code}::${reason}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    flags.push({ code, reason: reason || code });
+  };
+
+  if (Array.isArray(ticket.fake_flags)) {
+    ticket.fake_flags.forEach(pushFlag);
+  }
+  if (Array.isArray(ticket.reports)) {
+    for (const report of ticket.reports) {
+      if (report && Array.isArray(report.fake_flags)) {
+        report.fake_flags.forEach(pushFlag);
+      }
+    }
+  }
+  return flags;
+}
+
+/**
+ * Update ticket status (and optional after_photo / resolution_note) via PATCH /tickets/{id}.
+ * Uses multipart/form-data when an after_photo file is supplied, JSON otherwise.
+ */
+export async function updateTicketStatus(
+  ticketId,
+  { status, resolutionNote, afterPhotoFile, baseUrl, fetchImpl = fetch }
+) {
+  const url = `${getApiBaseUrl(baseUrl)}/tickets/${ticketId}`;
+
+  if (afterPhotoFile) {
+    const formData = new FormData();
+    if (status) formData.append("status", status);
+    if (resolutionNote !== undefined) formData.append("resolution_note", resolutionNote);
+    formData.append("after_photo", afterPhotoFile);
+    return fetchWithTimeout(url, { method: "PATCH", body: formData }, REQUEST_TIMEOUT_MS, fetchImpl);
+  }
+
+  const body = {};
+  if (status) body.status = status;
+  if (resolutionNote !== undefined) body.resolution_note = resolutionNote;
+
+  return fetchWithTimeout(
+    url,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    REQUEST_TIMEOUT_MS,
+    fetchImpl
+  );
+}
+
+export async function fetchReviewQueue({ baseUrl, fetchImpl = fetch } = {}) {
+  const data = await fetchWithTimeout(
+    `${getApiBaseUrl(baseUrl)}/review-queue`,
+    { method: "GET" },
+    REQUEST_TIMEOUT_MS,
+    fetchImpl
+  );
+  if (!Array.isArray(data)) {
+    throw new ApiError("Unexpected review queue format from server.", 500, "BAD_RESPONSE");
+  }
+  return data;
+}
+
+/**
+ * Submit an officer review decision (approve | split | reject | merge) to POST /review/{ticket_id}.
+ */
+export async function submitReviewDecision(
+  ticketId,
+  { action, note = "", targetTicketId, baseUrl, fetchImpl = fetch }
+) {
+  const payload = { action, note };
+  if (targetTicketId != null) payload.target_ticket_id = targetTicketId;
+
+  return fetchWithTimeout(
+    `${getApiBaseUrl(baseUrl)}/review/${ticketId}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    REQUEST_TIMEOUT_MS,
+    fetchImpl
+  );
+}

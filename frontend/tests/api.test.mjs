@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ApiError,
+  extractFakeFlags,
   extractTicketReasons,
+  fetchReviewQueue,
   fetchTicketDetail,
   fetchTickets,
   formatSlaRemaining,
@@ -10,8 +12,11 @@ import {
   getSeverityColor,
   normalizeReportResult,
   resolveAssetUrl,
+  sortTicketsForDashboard,
   submitReport,
+  submitReviewDecision,
   transcribeAudio,
+  updateTicketStatus,
 } from "../src/api.js";
 
 test("getApiBaseUrl strips trailing slashes", () => {
@@ -232,4 +237,109 @@ test("fetchTickets and fetchTicketDetail call expected endpoints", async () => {
   assert.equal(calls[1], "http://localhost:8000/tickets/7");
   assert.equal(list.length, 1);
   assert.equal(detail.id, 7);
+});
+
+test("sortTicketsForDashboard pins active danger tickets on top then sorts by priority_score", () => {
+  const sorted = sortTicketsForDashboard([
+    { id: 1, danger: false, status: "open", priority_score: 900 },
+    { id: 2, danger: true, status: "resolved", priority_score: 1500 },
+    { id: 3, danger: true, status: "open", priority_score: 1100 },
+    { id: 4, danger: false, status: "in_progress", priority: 500 },
+  ]);
+
+  assert.deepEqual(
+    sorted.map((t) => t.id),
+    [3, 2, 1, 4]
+  );
+});
+
+test("extractFakeFlags deduplicates flags across linked reports", () => {
+  const flags = extractFakeFlags({
+    reports: [
+      {
+        fake_flags: [
+          { code: "NO_EXIF", reason: "Missing EXIF metadata." },
+          { code: "PHOTO_REUSED", reason: "Matches earlier photo." },
+        ],
+      },
+      {
+        fake_flags: [{ code: "NO_EXIF", reason: "Missing EXIF metadata." }],
+      },
+    ],
+  });
+
+  assert.deepEqual(flags, [
+    { code: "NO_EXIF", reason: "Missing EXIF metadata." },
+    { code: "PHOTO_REUSED", reason: "Matches earlier photo." },
+  ]);
+});
+
+test("updateTicketStatus sends JSON or multipart formData when afterPhotoFile is provided", async () => {
+  const requests = [];
+  const mockFetch = async (url, options) => {
+    requests.push({ url, method: options.method, body: options.body, headers: options.headers });
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ id: 5, status: "resolved" }),
+    };
+  };
+
+  await updateTicketStatus(5, {
+    status: "in_progress",
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(requests[0].method, "PATCH");
+  assert.equal(requests[0].headers["Content-Type"], "application/json");
+  assert.equal(requests[0].body, JSON.stringify({ status: "in_progress" }));
+
+  const photo = new Blob(["after"], { type: "image/jpeg" });
+  await updateTicketStatus(5, {
+    status: "resolved",
+    resolutionNote: "Fixed manhole",
+    afterPhotoFile: photo,
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(requests[1].method, "PATCH");
+  assert.equal(requests[1].body.get("status"), "resolved");
+  assert.equal(requests[1].body.get("resolution_note"), "Fixed manhole");
+  assert.ok(requests[1].body.get("after_photo"));
+});
+
+test("fetchReviewQueue and submitReviewDecision call review endpoints", async () => {
+  const calls = [];
+  const mockFetch = async (url, options) => {
+    calls.push({ url, method: options.method, body: options.body });
+    if (options.method === "GET") {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify([{ id: 9, status: "needs_review" }]),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ action: "approved" }),
+    };
+  };
+
+  const queue = await fetchReviewQueue({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  await submitReviewDecision(9, {
+    action: "split",
+    note: "Separate pothole",
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(queue.length, 1);
+  assert.equal(calls[0].url, "http://localhost:8000/review-queue");
+  assert.equal(calls[1].url, "http://localhost:8000/review/9");
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body, JSON.stringify({ action: "split", note: "Separate pothole" }));
 });

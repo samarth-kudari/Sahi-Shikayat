@@ -1,14 +1,18 @@
 import React, { useState } from "react";
+import OfficerDashboard from "./components/OfficerDashboard";
 import PublicMap from "./components/PublicMap";
 import ReportForm from "./components/ReportForm";
 import ResultCard from "./components/ResultCard";
+import ReviewQueue from "./components/ReviewQueue";
 
 export default function App() {
-  const [screen, setScreen] = useState("report"); // "report" | "map"
+  const [screen, setScreen] = useState("report"); // "report" | "map" | "officer" | "review"
   const [reportResult, setReportResult] = useState(null);
 
+  const isWide = screen !== "report";
+
   return (
-    <div className={`app-shell ${screen === "map" ? "app-shell-wide" : ""}`}>
+    <div className={`app-shell ${isWide ? "app-shell-wide" : ""}`}>
       <header className="app-header">
         <div className="brand">
           <span className="brand-dot" aria-hidden="true" />
@@ -30,7 +34,21 @@ export default function App() {
             className={`tab-btn ${screen === "map" ? "is-active" : ""}`}
             onClick={() => setScreen("map")}
           >
-            Public Map
+            Map
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${screen === "officer" ? "is-active" : ""}`}
+            onClick={() => setScreen("officer")}
+          >
+            Officer
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${screen === "review" ? "is-active" : ""}`}
+            onClick={() => setScreen("review")}
+          >
+            Review
           </button>
         </nav>
       </header>
@@ -38,6 +56,10 @@ export default function App() {
       <main className="app-main">
         {screen === "map" ? (
           <PublicMap />
+        ) : screen === "officer" ? (
+          <OfficerDashboard />
+        ) : screen === "review" ? (
+          <ReviewQueue />
         ) : reportResult ? (
           <ResultCard
             result={reportResult}
