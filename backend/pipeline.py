@@ -14,7 +14,14 @@ from sqlmodel import Session, select
 
 from backend.classifier import classify
 from backend.dedupe import find_duplicate
-from backend.models import Report, Ticket, report_to_dict, ticket_to_dict, utcnow
+from backend.models import (
+    Report,
+    Ticket,
+    is_ticket_sla_breached,
+    report_to_dict,
+    ticket_to_dict,
+    utcnow,
+)
 from backend.photo_check import check_photo
 
 CATEGORIES = {
@@ -209,9 +216,11 @@ def ticket_age_hours(created_at: datetime, now: Optional[datetime] = None) -> fl
 
 
 def refresh_ticket_priority(ticket: Ticket, now: Optional[datetime] = None) -> float:
-    """Update ticket.priority in-place from its current age and report count."""
-    age = ticket_age_hours(ticket.created_at, now=now)
+    """Update ticket.priority and ticket.sla_breached in-place from current time and counts."""
+    current = now or utcnow()
+    age = ticket_age_hours(ticket.created_at, now=current)
     ticket.priority = compute_priority_score(ticket.danger, ticket.severity, ticket.report_count, age)
+    ticket.sla_breached = is_ticket_sla_breached(ticket, now=current)
     return ticket.priority
 
 

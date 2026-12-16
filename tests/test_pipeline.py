@@ -2,6 +2,7 @@
 
 import json
 import struct
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from backend import main as main_module
 from backend import pipeline as pipeline_module
 from backend import seed as seed_module
-from backend.models import get_session
+from backend.models import Ticket, get_session, is_ticket_sla_breached
 from backend.pipeline import compute_priority_score, compute_sla_due, compute_sla_hours, extract_exif_metadata
 
 
@@ -266,12 +267,16 @@ def test_patch_ticket_json_and_after_photo(client):
     assert seed_resp.status_code == 200
     assert seed_resp.json()["seeded_tickets"] == 3
 
+    bad_status = client.patch("/tickets/1", json={"status": "not_a_status"})
+    assert bad_status.status_code == 400
+
     patch_json = client.patch(
         "/tickets/1",
         json={"status": "in_progress", "resolution_note": "Crew en route"},
     )
     assert patch_json.status_code == 200
     assert patch_json.json()["status"] == "in_progress"
+    assert patch_json.json()["sla_breached"] is False
 
     patch_photo = client.patch(
         "/tickets/1",
@@ -283,6 +288,74 @@ def test_patch_ticket_json_and_after_photo(client):
     assert patched["status"] == "resolved"
     assert patched["resolved_at"] is not None
     assert patched["after_photo_url"].startswith("/uploads/")
+
+    reopen = client.patch("/tickets/1", json={"status": "open"})
+    assert reopen.status_code == 200
+    assert reopen.json()["resolved_at"] is None
+
+
+def test_sla_breached_detection_and_endpoint_visibility(client, monkeypatch):
+    base_time = datetime(2026, 12, 16, 6, 0, 0, tzinfo=timezone.utc)
+    past_due_ticket = Ticket(
+        title="Old open manhole",
+        category="open_manhole",
+        severity=5,
+        danger=True,
+        status="open",
+        lat=12.97,
+        lng=77.59,
+        sla_hours=4,
+        sla_deadline=base_time - timedelta(minutes=30),
+        created_at=base_time - timedelta(hours=5),
+        updated_at=base_time - timedelta(hours=5),
+    )
+    assert is_ticket_sla_breached(past_due_ticket, now=base_time) is True
+
+    on_time_resolved = Ticket(
+        title="Resolved on time",
+        category="pothole",
+        severity=2,
+        danger=False,
+        status="resolved",
+        lat=12.97,
+        lng=77.59,
+        sla_hours=72,
+        sla_deadline=base_time + timedelta(hours=10),
+        created_at=base_time - timedelta(hours=2),
+        updated_at=base_time,
+        resolved_at=base_time,
+    )
+    assert is_ticket_sla_breached(on_time_resolved, now=base_time + timedelta(hours=20)) is False
+
+    rejected_ticket = Ticket(
+        title="Rejected duplicate",
+        category="other",
+        severity=1,
+        danger=False,
+        status="rejected",
+        lat=12.97,
+        lng=77.59,
+        sla_hours=168,
+        sla_deadline=base_time - timedelta(hours=1),
+        created_at=base_time - timedelta(days=8),
+        updated_at=base_time,
+    )
+    assert is_ticket_sla_breached(rejected_ticket, now=base_time) is False
+
+    # End-to-end check: advance clock past a seeded 4h danger SLA via monkeypatched utcnow.
+    client.post("/seed/reset")
+    future_now = datetime.now(timezone.utc) + timedelta(hours=6)
+    monkeypatch.setattr("backend.models.utcnow", lambda: future_now)
+    monkeypatch.setattr("backend.pipeline.utcnow", lambda: future_now)
+    monkeypatch.setattr("backend.main.utcnow", lambda: future_now)
+
+    tickets = client.get("/tickets").json()
+    danger_ticket = next(t for t in tickets if t["danger"])
+    assert danger_ticket["sla_breached"] is True
+
+    patched = client.patch(f"/tickets/{danger_ticket['id']}", json={"status": "in_progress"})
+    assert patched.status_code == 200
+    assert patched.json()["sla_breached"] is True
 
 
 def test_review_queue_and_resolve(client):

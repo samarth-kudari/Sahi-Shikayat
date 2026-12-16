@@ -123,6 +123,7 @@ Merge policy:
 - `priority` (alias `priority_score` in JSON): float
 - `sla_hours`: int
 - `sla_deadline` (alias `sla_due` in JSON): datetime (UTC)
+- `sla_breached`: bool (`True` when current time or `resolved_at` is past `sla_due`, except `rejected`)
 - `created_at`: datetime (UTC)
 - `updated_at`: datetime (UTC)
 - `resolved_at`: datetime | None

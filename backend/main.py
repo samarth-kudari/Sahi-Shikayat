@@ -211,16 +211,21 @@ async def update_ticket(
         except Exception:
             data = {}
 
+    now = utcnow()
     if "status" in data and data["status"] is not None:
         new_status = str(data["status"])
         if new_status not in VALID_STATUSES:
             raise HTTPException(status_code=400, detail=f"Invalid status: {new_status}")
         ticket.status = new_status
         if new_status == "resolved":
-            ticket.resolved_at = utcnow()
+            ticket.resolved_at = ticket.resolved_at or now
             ticket.needs_review = False
         elif new_status in {"open", "in_progress"}:
+            ticket.resolved_at = None
             ticket.needs_review = False
+        elif new_status == "needs_review":
+            ticket.resolved_at = None
+            ticket.needs_review = True
 
     if "resolution_note" in data and data["resolution_note"] is not None:
         ticket.resolution_note = str(data["resolution_note"])
@@ -234,8 +239,8 @@ async def update_ticket(
         if saved_url:
             ticket.after_photo_url = saved_url
 
-    ticket.updated_at = utcnow()
-    refresh_ticket_priority(ticket)
+    ticket.updated_at = now
+    refresh_ticket_priority(ticket, now=now)
     session.add(ticket)
     session.commit()
     session.refresh(ticket)
