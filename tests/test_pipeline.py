@@ -272,6 +272,13 @@ def test_patch_ticket_json_and_after_photo(client):
 
     patch_json = client.patch(
         "/tickets/1",
+        json={"status": "assigned", "resolution_note": "Assigned to ward engineer"},
+    )
+    assert patch_json.status_code == 200
+    assert patch_json.json()["status"] == "assigned"
+
+    patch_json = client.patch(
+        "/tickets/1",
         json={"status": "in_progress", "resolution_note": "Crew en route"},
     )
     assert patch_json.status_code == 200

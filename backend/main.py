@@ -57,7 +57,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
     ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -220,7 +223,7 @@ async def update_ticket(
         if new_status == "resolved":
             ticket.resolved_at = ticket.resolved_at or now
             ticket.needs_review = False
-        elif new_status in {"open", "in_progress"}:
+        elif new_status in {"open", "assigned", "in_progress"}:
             ticket.resolved_at = None
             ticket.needs_review = False
         elif new_status == "needs_review":

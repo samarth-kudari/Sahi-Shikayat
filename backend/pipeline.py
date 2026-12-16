@@ -43,8 +43,8 @@ CATEGORIES = {
     "unclear",
 }
 DANGER_CATEGORIES = {"open_manhole", "live_wire"}
-OPEN_STATUSES = {"open", "in_progress", "needs_review"}
-VALID_STATUSES = {"open", "in_progress", "resolved", "needs_review", "rejected"}
+OPEN_STATUSES = {"open", "assigned", "in_progress", "needs_review"}
+VALID_STATUSES = {"open", "assigned", "in_progress", "resolved", "needs_review", "rejected"}
 
 
 def compute_sla_hours(severity: int, danger: bool) -> int:
@@ -476,6 +476,12 @@ def process_report(
     danger = bool(cls_result.get("danger", False)) or (category in DANGER_CATEGORIES)
     confidence = max(0.0, min(1.0, float(cls_result.get("confidence", 0.0))))
     ai_reason = str(cls_result.get("reason", ""))
+    if cls_result.get("note_en"):
+        effective_note_en = str(cls_result["note_en"]).strip()
+    if cls_result.get("language") and language == "en":
+        language = str(cls_result["language"]).strip() or language
+    if cls_result.get("needs_review"):
+        pipeline_needs_review = True
 
     danger_label = ", DANGER-TO-LIFE" if danger else ""
     decision_reasons.append(
@@ -496,6 +502,7 @@ def process_report(
             "danger": t.danger,
             "title": t.title,
             "ai_reason": t.ai_reason,
+            "primary_photo_url": t.primary_photo_url or "",
             "status": t.status,
         }
         for t in open_tickets_rows
@@ -507,6 +514,7 @@ def process_report(
         "danger": danger,
         "note_en": effective_note_en,
         "photo_hash": photo_hash,
+        "photo_url": photo_url,
     }
     try:
         dedupe_result = find_duplicate(new_report_payload, open_tickets_payload)

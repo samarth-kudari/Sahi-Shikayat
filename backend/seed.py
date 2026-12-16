@@ -183,8 +183,68 @@ def _find_manifest(seed_dir: Path) -> Path:
     )
 
 
+def _expand_scenarios_block(scenarios: list[dict]) -> list[dict]:
+    """Expand P3's nested seed/demo_scenarios.json blocks into flat report entries."""
+    expanded: list[dict] = []
+    # Small deterministic meter-scale offsets (~8-18 m) around cluster center.
+    cluster_offsets = [
+        (0.00001 * ((i % 5) - 2), 0.000015 * (((i // 5) % 5) - 2))
+        for i in range(25)
+    ]
+    for sc in scenarios:
+        if not isinstance(sc, dict):
+            continue
+        if isinstance(sc.get("reports"), list):
+            for rep in sc["reports"]:
+                if isinstance(rep, dict):
+                    expanded.append(rep)
+            continue
+
+        if "center" in sc and isinstance(sc.get("photo_files"), list):
+            center = sc["center"]
+            base_lat = float(center["lat"])
+            base_lng = float(center["lng"])
+            photos = sc["photo_files"] or [""]
+            notes = sc.get("sample_notes") or [sc.get("description") or "Flooded underpass"]
+            count = int(sc.get("count", 25))
+            for idx in range(count):
+                dlat, dlng = cluster_offsets[idx % len(cluster_offsets)]
+                expanded.append(
+                    {
+                        "photo": photos[idx % len(photos)],
+                        "lat": round(base_lat + dlat, 6),
+                        "lng": round(base_lng + dlng, 6),
+                        "note": notes[idx % len(notes)],
+                        "note_en": notes[idx % len(notes)],
+                        "language": "en",
+                        "ward": sc.get("ward", "Ward 110"),
+                    }
+                )
+            continue
+
+        if "first_location" in sc and "second_location" in sc:
+            # Emit second_location (or both if needed) so photo reuse is tested against cluster.
+            second = sc["second_location"]
+            expanded.append(
+                {
+                    "photo": sc.get("photo_file") or sc.get("photo") or "",
+                    "lat": float(second["lat"]),
+                    "lng": float(second["lng"]),
+                    "note": sc.get("note_en") or "Flooded street report (reused photo check)",
+                    "note_en": sc.get("note_en") or "Flooded street report (reused photo check)",
+                    "language": "en",
+                    "ward": sc.get("ward", "Ward 111"),
+                }
+            )
+            continue
+
+        if "lat" in sc and "lng" in sc:
+            expanded.append(sc)
+    return expanded
+
+
 def _read_manifest_entries(manifest_path: Path) -> list[dict]:
-    """Load seed report entries from a JSON or CSV manifest."""
+    """Load seed report entries from a JSON or CSV manifest (flat list or P3 scenarios)."""
     if manifest_path.suffix.lower() == ".csv":
         with manifest_path.open("r", encoding="utf-8-sig", newline="") as f:
             return list(csv.DictReader(f))
@@ -193,19 +253,24 @@ def _read_manifest_entries(manifest_path: Path) -> list[dict]:
     if isinstance(raw, list):
         return raw
     if isinstance(raw, dict):
+        if isinstance(raw.get("scenarios"), list):
+            return _expand_scenarios_block(raw["scenarios"])
         for key in ("reports", "items", "entries", "scenario"):
             if isinstance(raw.get(key), list):
                 return raw[key]
-    raise ValueError(f"Manifest '{manifest_path.name}' must be a list or contain a 'reports' list.")
+    raise ValueError(f"Manifest '{manifest_path.name}' must be a list or contain a 'reports' or 'scenarios' list.")
 
 
 def _resolve_seed_image(seed_dir: Path, photo_ref: str) -> tuple[bytes, str]:
-    """Read image bytes from seed_dir using either relative path or basename fallback."""
+    """Read image bytes from seed_dir using relative path, stripped seed/ prefix, or basename."""
     if not photo_ref:
         return b"", ""
-    candidate = seed_dir / photo_ref
+    cleaned = photo_ref.replace("\\", "/").lstrip("./")
+    if cleaned.startswith("seed/"):
+        cleaned = cleaned[len("seed/") :]
+    candidate = seed_dir / cleaned
     if not candidate.is_file():
-        candidate = seed_dir / Path(photo_ref).name
+        candidate = seed_dir / Path(cleaned).name
     if not candidate.is_file():
         raise FileNotFoundError(f"Seed image file not found: {photo_ref}")
     return candidate.read_bytes(), candidate.name
@@ -281,6 +346,7 @@ def load_seed_scenario(
 
         photo_ref = str(
             entry.get("photo")
+            or entry.get("photo_file")
             or entry.get("image")
             or entry.get("file")
             or entry.get("filename")
