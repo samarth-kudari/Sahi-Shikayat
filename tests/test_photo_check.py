@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from PIL.TiffImagePlugin import IFDRational
 
-from backend.photo_check import PHASH_MAX_DISTANCE, check_photo
+from backend.photo_check import PHASH_MAX_DISTANCE, check_photo, verify_proof_of_fix
 
 BENGALURU_LAT = 12.9716
 BENGALURU_LNG = 77.5946
@@ -190,3 +190,73 @@ def test_seed_sample_images_exist_and_are_under_300kb():
         res = check_photo(path.read_bytes(), BENGALURU_LAT, BENGALURU_LNG)
         assert len(res["phash"]) == 16
         assert 0 <= res["score"] <= 100
+
+
+def test_proof_of_fix_accepts_within_30m_and_visual_match():
+    before_bytes = _make_sample_jpeg(pattern="road", lat=BENGALURU_LAT, lng=BENGALURU_LNG)
+    after_bytes = _make_sample_jpeg(
+        pattern="road",
+        lat=BENGALURU_LAT + 0.00015,  # ~16.7 m north (< 30 m)
+        lng=BENGALURU_LNG,
+    )
+
+    def confirm_same_location(_before: bytes, _after: bytes, _prompt: str) -> dict:
+        return {"same_location": True, "reason": "Same bus stop curb now patched."}
+
+    res = verify_proof_of_fix(
+        after_bytes,
+        BENGALURU_LAT,
+        BENGALURU_LNG,
+        before_bytes,
+        judge_fn=confirm_same_location,
+    )
+    assert res["accepted"] is True
+    assert res["status"] == "accepted"
+    assert res["visual_match"] is True
+    assert res["distance_m"] < 30.0
+
+
+def test_proof_of_fix_routes_to_needs_review_when_far_or_mismatch_or_no_gps():
+    before_bytes = _make_sample_jpeg(pattern="road", lat=BENGALURU_LAT, lng=BENGALURU_LNG)
+
+    # 1. Beyond 30 m -> needs_review without accepting closure
+    far_after = _make_sample_jpeg(
+        pattern="road",
+        lat=BENGALURU_LAT + 0.0005,  # ~55 m (> 30 m)
+        lng=BENGALURU_LNG,
+    )
+    far_res = verify_proof_of_fix(
+        far_after,
+        BENGALURU_LAT,
+        BENGALURU_LNG,
+        before_bytes,
+        judge_fn=lambda *_args: {"same_location": True, "reason": "Same road"},
+    )
+    assert far_res["accepted"] is False
+    assert far_res["status"] == "needs_review"
+    assert far_res["distance_m"] > 30.0
+
+    # 2. Within 30 m, but visual judge says different street -> needs_review
+    near_after = _make_sample_jpeg(pattern="garbage", lat=BENGALURU_LAT, lng=BENGALURU_LNG)
+    mismatch_res = verify_proof_of_fix(
+        near_after,
+        BENGALURU_LAT,
+        BENGALURU_LNG,
+        before_bytes,
+        judge_fn=lambda *_args: {"same_location": False, "reason": "Different street corner."},
+    )
+    assert mismatch_res["accepted"] is False
+    assert mismatch_res["status"] == "needs_review"
+    assert mismatch_res["visual_match"] is False
+
+    # 3. Missing EXIF GPS -> needs_review
+    no_exif_after = _make_sample_jpeg(include_exif=False)
+    no_gps_res = verify_proof_of_fix(
+        no_exif_after,
+        BENGALURU_LAT,
+        BENGALURU_LNG,
+        before_bytes,
+        judge_fn=lambda *_args: {"same_location": True, "reason": "Same"},
+    )
+    assert no_gps_res["accepted"] is False
+    assert no_gps_res["status"] == "needs_review"

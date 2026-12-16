@@ -400,3 +400,29 @@ def test_demo_manifest_seed_files_exist_and_under_300kb():
     for path in sorted(referenced):
         assert path.is_file(), f"Missing seed file: {path}"
         assert path.stat().st_size < 300 * 1024
+
+
+def test_tuning_sweep_metrics_and_markdown_table():
+    from tuning.tune_thresholds import (
+        attach_similarities,
+        evaluate_threshold,
+        format_markdown_table,
+        load_labeled_pairs,
+        run_sweep,
+    )
+
+    pairs = load_labeled_pairs()
+    assert len(pairs) >= 10
+
+    enriched = attach_similarities(
+        pairs,
+        similarity_fn=lambda a, b: 0.88 if "underpass" in a.lower() or "pothole" in a.lower() else 0.75,
+    )
+    row = evaluate_threshold(enriched, max_distance_m=50.0, min_similarity=0.78)
+    assert 0.0 <= row["precision"] <= 1.0
+    assert 0.0 <= row["recall"] <= 1.0
+    assert 0.0 <= row["false_merge_rate"] <= 1.0
+
+    table = format_markdown_table(run_sweep(enriched, distances=(30.0, 50.0), similarities=(0.72, 0.78)))
+    assert "| Distance (m) | Similarity |" in table
+    assert "False-Merge Rate" in table

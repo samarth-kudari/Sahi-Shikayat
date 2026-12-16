@@ -1,0 +1,142 @@
+[
+  {
+    "id": "p01",
+    "same_issue": true,
+    "category_a": "waterlogging",
+    "category_b": "waterlogging",
+    "danger": false,
+    "distance_m": 8.0,
+    "note_a": "Flooded underpass near Majestic metro station",
+    "note_b": "Underpass near the metro station is flooded with water"
+  },
+  {
+    "id": "p02",
+    "same_issue": true,
+    "category_a": "waterlogging",
+    "category_b": "waterlogging",
+    "danger": false,
+    "distance_m": 24.0,
+    "note_a": "Flooded underpass near Majestic metro station",
+    "note_b": "मेट्रो स्टेशन के पास अंडरपास में पानी भर गया है"
+  },
+  {
+    "id": "p03",
+    "same_issue": true,
+    "category_a": "waterlogging",
+    "category_b": "waterlogging",
+    "danger": false,
+    "distance_m": 37.0,
+    "note_a": "Knee deep water under railway bridge blocking traffic",
+    "note_b": "Heavy waterlogging below the railway bridge stopping cars"
+  },
+  {
+    "id": "p04",
+    "same_issue": true,
+    "category_a": "pothole",
+    "category_b": "pothole",
+    "danger": false,
+    "distance_m": 14.0,
+    "note_a": "Deep pothole near bus stop on MG Road",
+    "note_b": "Large road pothole right next to MG Road bus stand"
+  },
+  {
+    "id": "p05",
+    "same_issue": true,
+    "category_a": "garbage",
+    "category_b": "garbage",
+    "danger": false,
+    "distance_m": 29.0,
+    "note_a": "Overflowing garbage pile outside market gate",
+    "note_b": "Huge pile of uncollected trash spilling onto road at market entrance"
+  },
+  {
+    "id": "p06",
+    "same_issue": true,
+    "category_a": "open_manhole",
+    "category_b": "open_manhole",
+    "danger": true,
+    "distance_m": 12.0,
+    "note_a": "Open manhole without cover near school gate",
+    "note_b": "Uncovered manhole pit right outside school entrance"
+  },
+  {
+    "id": "p07",
+    "same_issue": true,
+    "category_a": "streetlight",
+    "category_b": "streetlight",
+    "danger": false,
+    "distance_m": 44.0,
+    "note_a": "Streetlight broken and completely dark near 4th cross",
+    "note_b": "No street lighting working at 4th cross corner at night"
+  },
+  {
+    "id": "p08",
+    "same_issue": true,
+    "category_a": "live_wire",
+    "category_b": "live_wire",
+    "danger": true,
+    "distance_m": 16.0,
+    "note_a": "Snapped live electric wire sparking on footpath",
+    "note_b": "Fallen live power cable sparking on pavement"
+  },
+  {
+    "id": "n01",
+    "same_issue": false,
+    "category_a": "pothole",
+    "category_b": "garbage",
+    "danger": false,
+    "distance_m": 15.0,
+    "note_a": "Deep pothole near bus stop on MG Road",
+    "note_b": "Garbage dump blocking sidewalk near MG Road bus stop"
+  },
+  {
+    "id": "n02",
+    "same_issue": false,
+    "category_a": "open_manhole",
+    "category_b": "waterlogging",
+    "danger": true,
+    "distance_m": 300.0,
+    "note_a": "Open manhole on 5th cross road",
+    "note_b": "Flooded underpass near metro station"
+  },
+  {
+    "id": "n03",
+    "same_issue": false,
+    "category_a": "open_manhole",
+    "category_b": "open_manhole",
+    "danger": true,
+    "distance_m": 28.0,
+    "note_a": "Open manhole near east junction traffic signal",
+    "note_b": "Uncovered manhole opposite temple gate on next block"
+  },
+  {
+    "id": "n04",
+    "same_issue": false,
+    "category_a": "pothole",
+    "category_b": "pothole",
+    "danger": false,
+    "distance_m": 32.0,
+    "note_a": "Small crater near ATM entrance on left side",
+    "note_b": "Broken drainage slab and sunken asphalt near bakery on right side"
+  },
+  {
+    "id": "n05",
+    "same_issue": false,
+    "category_a": "pothole",
+    "category_b": "pothole",
+    "danger": false,
+    "distance_m": 62.0,
+    "note_a": "Deep pothole outside metro exit A",
+    "note_b": "Deep pothole outside metro exit B across main road"
+  },
+  {
+    "id": "n06",
+    "same_issue": false,
+    "category_a": "garbage",
+    "category_b": "garbage",
+    "danger": false,
+    "distance_m": 46.0,
+    "note_a": "Construction debris dumped beside park wall",
+    "note_b": "Wet kitchen waste overflowing from municipal bin near tea stall"
+  }
+]

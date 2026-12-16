@@ -7,9 +7,10 @@ so officers can review suspicious uploads in context.
 from __future__ import annotations
 
 import io
+import json
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 import exifread
 import imagehash
@@ -17,8 +18,16 @@ from PIL import Image, UnidentifiedImageError
 
 PHASH_MAX_DISTANCE = 8
 GPS_MISMATCH_THRESHOLD_M = 200.0
+PROOF_OF_FIX_MAX_DISTANCE_M = 30.0
 OLD_PHOTO_MAX_AGE = timedelta(hours=24)
 EARTH_RADIUS_M = 6_371_000.0
+
+PROOF_OF_FIX_PROMPT = (
+    "You are verifying a civic issue repair closure. Compare the BEFORE photo (first) and "
+    "AFTER photo (second). Confirm whether the AFTER photo shows the SAME physical street/location "
+    "as the BEFORE photo. "
+    'Respond strictly as JSON: {"same_location": true or false, "reason": "one concise sentence"}.'
+)
 
 # Substrings in EXIF Software tags that indicate editing, AI generation, or messenger re-encoding.
 EDITED_SOFTWARE_KEYWORDS = (
@@ -301,4 +310,176 @@ def check_photo(
         "score": score,
         "exif": exif_summary,
         "phash": phash_str,
+    }
+
+
+def _parse_proof_judge(raw: Any) -> tuple[bool, str] | None:
+    """Parse JSON or dict verdict from vision judge for proof-of-fix verification."""
+    parsed = raw
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            lines = [ln for ln in cleaned.splitlines() if not ln.strip().startswith("```")]
+            cleaned = "\n".join(lines).strip()
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            return None
+
+    if not isinstance(parsed, dict):
+        return None
+
+    for key in ("same_location", "same_issue", "matches_location"):
+        if key in parsed and isinstance(parsed[key], bool):
+            reason = str(parsed.get("reason") or "").strip() or "Vision judge evaluated both photos."
+            return parsed[key], reason
+    return None
+
+
+def _call_proof_vision_judge(before_bytes: bytes, after_bytes: bytes) -> tuple[bool, str] | None:
+    """Call P2's backend/llm.py vision helper when available."""
+    try:
+        from backend import llm as llm_module  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+
+    for fn_name in (
+        "judge_same_location",
+        "judge_same_issue",
+        "compare_issue_photos",
+        "call_vision_json",
+    ):
+        fn = getattr(llm_module, fn_name, None)
+        if callable(fn):
+            return _parse_proof_judge(fn(before_bytes, after_bytes, PROOF_OF_FIX_PROMPT))
+    return None
+
+
+def verify_proof_of_fix(
+    after_image_bytes: bytes,
+    original_lat: float,
+    original_lng: float,
+    original_image_bytes: bytes = b"",
+    *,
+    judge_fn: Callable[[bytes, bytes, str], Any] | None = None,
+) -> dict[str, Any]:
+    """Stretch check for ticket closure: require after-photo within 30 m and visual match.
+
+    Returns:
+        {
+            "accepted": bool,
+            "status": "accepted" | "needs_review",
+            "distance_m": float | None,
+            "visual_match": bool,
+            "reason": str,
+        }
+    """
+    if not after_image_bytes:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": None,
+            "visual_match": False,
+            "reason": "No after-photo bytes provided; routed to needs_review.",
+        }
+
+    try:
+        with Image.open(io.BytesIO(after_image_bytes)) as img:
+            img.verify()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": None,
+            "visual_match": False,
+            "reason": "After photo could not be decoded; routed to needs_review.",
+        }
+
+    try:
+        tags = exifread.process_file(io.BytesIO(after_image_bytes), details=False)
+    except Exception:
+        tags = {}
+
+    gps = _extract_gps(tags) if tags else None
+    if gps is None:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": None,
+            "visual_match": False,
+            "reason": (
+                "After photo lacks EXIF GPS metadata to verify 30 m proximity; "
+                "routed to needs_review."
+            ),
+        }
+
+    distance_m = round(_haversine_m(original_lat, original_lng, gps[0], gps[1]), 1)
+    if distance_m > PROOF_OF_FIX_MAX_DISTANCE_M:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": distance_m,
+            "visual_match": False,
+            "reason": (
+                f"After photo GPS is {round(distance_m)} m from original issue "
+                f"(must be within {int(PROOF_OF_FIX_MAX_DISTANCE_M)} m); routed to needs_review."
+            ),
+        }
+
+    if not original_image_bytes:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": distance_m,
+            "visual_match": False,
+            "reason": "Original photo missing for visual location comparison; routed to needs_review.",
+        }
+
+    try:
+        raw = (
+            judge_fn(original_image_bytes, after_image_bytes, PROOF_OF_FIX_PROMPT)
+            if judge_fn is not None
+            else _call_proof_vision_judge(original_image_bytes, after_image_bytes)
+        )
+        verdict = _parse_proof_judge(raw)
+    except Exception as exc:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": distance_m,
+            "visual_match": False,
+            "reason": (
+                f"After photo is within {round(distance_m)} m, but visual judge failed "
+                f"({type(exc).__name__}); routed to needs_review."
+            ),
+        }
+
+    if verdict is None:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": distance_m,
+            "visual_match": False,
+            "reason": (
+                f"After photo is within {round(distance_m)} m, but visual location judge "
+                f"(llm.py) is unavailable; routed to needs_review."
+            ),
+        }
+
+    same_location, judge_reason = verdict
+    if not same_location:
+        return {
+            "accepted": False,
+            "status": "needs_review",
+            "distance_m": distance_m,
+            "visual_match": False,
+            "reason": f"Visual check could not confirm same location: {judge_reason}",
+        }
+
+    return {
+        "accepted": True,
+        "status": "accepted",
+        "distance_m": distance_m,
+        "visual_match": True,
+        "reason": f"Proof of fix verified ({round(distance_m)} m from original): {judge_reason}",
     }

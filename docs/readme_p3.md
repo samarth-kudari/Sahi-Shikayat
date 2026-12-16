@@ -21,6 +21,18 @@
    - `0.55 <= similarity < 0.78`: calls Gemini vision judge via `backend/llm.py` (with both photos, cached in `_JUDGE_CACHE`); falls back to `"review"` if photos or judge are unavailable.
    - `similarity < 0.55`: returns `"new"`.
 
+## Threshold Tuning (`tuning/tune_thresholds.py`)
+
+Evaluates `tuning/labeled_pairs.json` across distance (`20..75 m`) and similarity (`0.65..0.85`) thresholds using local multilingual MiniLM and prints a Markdown table of Precision, Recall, and False-Merge Rate:
+
+```bash
+python -m tuning.tune_thresholds
+```
+
+## Proof-of-Fix Stretch Check (`verify_proof_of_fix` in `backend/photo_check.py`)
+
+Accepts closure only when the `after_photo` EXIF GPS is within `30 m` (`PROOF_OF_FIX_MAX_DISTANCE_M = 30.0`) of the original issue and the vision judge confirms the same physical location; otherwise returns `status = "needs_review"`.
+
 ## Setup & Tests
 
 ```bash
