@@ -14,6 +14,7 @@ import {
 } from "../src/shared/api.js";
 import { formatTemplate, getText } from "../src/shared/i18n/index.js";
 import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
+import { extractDrawerReasons, getMarkerVisual } from "../src/citizen/mapUtils.js";
 import { isCitizenRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
 import { computeSlaDisplay } from "../src/shared/useSlaCountdown.js";
 
@@ -176,4 +177,27 @@ test("API client maps network offline and AbortError timeout to expected C8 code
       }),
     (err) => err instanceof ApiError && err.code === "TIMEOUT" && err.message === "Try again in a minute"
   );
+});
+
+test("getMarkerVisual reserves red strictly for active danger and extracts drawer reasons", () => {
+  const dangerPin = getMarkerVisual({ danger: true, severity: 5, status: "open", report_count: 4 });
+  assert.equal(dangerPin.color, "#B3261E");
+  assert.equal(dangerPin.isDanger, true);
+  assert.equal(dangerPin.reportCount, 4);
+
+  const highSevPin = getMarkerVisual({ danger: false, severity: 4, status: "open", report_count: 25 });
+  assert.equal(highSevPin.color, "#B45309");
+  assert.equal(highSevPin.isDanger, false);
+
+  const resolvedDangerPin = getMarkerVisual({ danger: true, severity: 5, status: "resolved", report_count: 2 });
+  assert.equal(resolvedDangerPin.color, "#0B6B5A");
+  assert.equal(resolvedDangerPin.isDanger, false);
+
+  const reasons = extractDrawerReasons({
+    ai_reason: "Flooded underpass",
+    reports: [
+      { dedupe_reasons: ["18 m away, similarity 0.91"], ai_reason: "Flooded underpass" },
+    ],
+  });
+  assert.deepEqual(reasons, ["Flooded underpass", "18 m away, similarity 0.91"]);
 });
