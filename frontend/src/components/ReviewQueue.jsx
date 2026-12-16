@@ -9,8 +9,10 @@ import {
 import { formatTemplate, getText } from "../i18n";
 
 /**
- * Review Tab: Lists GET /review-queue tickets with fake-photo flag chips + plain-English
- * reasons, and Approve / Split / Reject buttons wired to POST /review/{ticket_id}.
+ * 3-Column Digital Evidence & Review Queue:
+ * Col 1: Submitted Evidence (photo, ticket ID, timestamp)
+ * Col 2: Verification Checks (authenticity score, EXIF camera/timestamp/GPS delta)
+ * Col 3: Verdict & Actions (soft flag chips + plain-English reasons + Approve/Split/Reject)
  */
 export default function ReviewQueue({ lang = "en" }) {
   const t = getText(lang);
@@ -99,40 +101,70 @@ export default function ReviewQueue({ lang = "en" }) {
           const flags = extractFakeFlags(ticket);
           const reasons = extractTicketReasons(ticket);
           const photoUrl = resolveAssetUrl(ticket.primary_photo_url);
+          const latestReport =
+            Array.isArray(ticket.reports) && ticket.reports.length > 0 ? ticket.reports[0] : {};
+          const exif = latestReport.exif || {};
+          const isReused = flags.some((f) => f.code === "PHOTO_REUSED");
+          const verdictLabel = isReused
+            ? tr.reusedLabel
+            : flags.length > 0
+              ? tr.flaggedLabel
+              : tr.cleanLabel;
           const isBusy = busyId === ticket.id;
 
           return (
-            <article key={ticket.id} className="card ticket-card">
-              <div className="row-between wrap-row">
-                <div>
-                  <span className="muted mono">#{ticket.id}</span>{" "}
+            <article key={ticket.id} className="card evidence-card">
+              <div className="evidence-col">
+                <p className="evidence-col-title">{tr.colEvidence}</p>
+                <div className="row-between wrap-row">
                   <strong className="ticket-category">
-                    {t.categories[ticket.category] || ticket.category}
+                    #{ticket.id} · {t.categories[ticket.category] || ticket.category}
                   </strong>
-                </div>
-                <div className="badge-row">
                   {ticket.danger && <span className="badge badge-danger">{tr.danger}</span>}
-                  <span className={`badge badge-status-${ticket.status}`}>
-                    {t.statuses[ticket.status] || ticket.status}
-                  </span>
                 </div>
+                {photoUrl && (
+                  <img
+                    src={photoUrl}
+                    alt={`Ticket #${ticket.id}`}
+                    className="review-photo"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                )}
+                <p className="muted mono">{ticket.created_at}</p>
               </div>
 
-              {ticket.title && <p className="ticket-title">{ticket.title}</p>}
+              <div className="evidence-col">
+                <p className="evidence-col-title">{tr.colChecks}</p>
+                <dl className="evidence-dl">
+                  <div>
+                    <dt>{tr.photoScore}</dt>
+                    <dd>{latestReport.photo_score ?? "—"} / 100</dd>
+                  </div>
+                  <div>
+                    <dt>{tr.exifCamera}</dt>
+                    <dd>{exif.camera || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>{tr.exifTimestamp}</dt>
+                    <dd className="mono">{exif.timestamp || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>{tr.exifGpsDist}</dt>
+                    <dd>
+                      {exif.gps_distance_m != null ? `${exif.gps_distance_m} m` : "—"}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
 
-              {photoUrl && (
-                <img
-                  src={photoUrl}
-                  alt={`Ticket #${ticket.id}`}
-                  className="review-photo"
-                  loading="lazy"
-                  decoding="async"
-                />
-              )}
+              <div className="evidence-col">
+                <p className="evidence-col-title">{tr.colResults}</p>
+                <span className={`badge ${flags.length > 0 ? "badge-warn" : "badge-status-resolved"}`}>
+                  {verdictLabel}
+                </span>
 
-              {flags.length > 0 && (
-                <div className="flags-panel">
-                  <p className="section-label">{tr.fakeSignals}</p>
+                {flags.length > 0 && (
                   <ul className="flag-chip-list">
                     {flags.map((flag, idx) => (
                       <li key={`${flag.code}-${idx}`} className="flag-chip-row">
@@ -141,60 +173,57 @@ export default function ReviewQueue({ lang = "en" }) {
                       </li>
                     ))}
                   </ul>
-                </div>
-              )}
+                )}
 
-              {reasons.length > 0 && (
-                <div className="drawer-section">
-                  <p className="section-label">{tr.triageReasons}</p>
+                {reasons.length > 0 && (
                   <ul className="reasons-list">
                     {reasons.map((r, idx) => (
                       <li key={`${idx}-${r}`}>{r}</li>
                     ))}
                   </ul>
+                )}
+
+                <input
+                  type="text"
+                  placeholder={tr.notePlaceholder}
+                  value={notes[ticket.id] || ""}
+                  onChange={(e) => setNotes((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
+                  disabled={isBusy}
+                  aria-label={`${tr.notePlaceholder} #${ticket.id}`}
+                />
+
+                {itemErrors[ticket.id] && (
+                  <p className="alert alert-error" role="alert">
+                    {itemErrors[ticket.id]}
+                  </p>
+                )}
+
+                <div className="review-actions">
+                  <button
+                    type="button"
+                    className="btn btn-approve btn-compact"
+                    onClick={() => handleDecision(ticket.id, "approve")}
+                    disabled={isBusy}
+                  >
+                    {tr.approve}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-compact"
+                    onClick={() => handleDecision(ticket.id, "split")}
+                    disabled={isBusy}
+                  >
+                    {tr.split}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-reject btn-compact"
+                    onClick={() => handleDecision(ticket.id, "reject")}
+                    disabled={isBusy}
+                  >
+                    {tr.reject}
+                  </button>
                 </div>
-              )}
-
-              <input
-                type="text"
-                placeholder={tr.notePlaceholder}
-                value={notes[ticket.id] || ""}
-                onChange={(e) => setNotes((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
-                disabled={isBusy}
-                aria-label={`${tr.notePlaceholder} #${ticket.id}`}
-              />
-
-              {itemErrors[ticket.id] && (
-                <p className="alert alert-error" role="alert">
-                  {itemErrors[ticket.id]}
-                </p>
-              )}
-
-              <div className="review-actions">
-                <button
-                  type="button"
-                  className="btn btn-approve btn-compact"
-                  onClick={() => handleDecision(ticket.id, "approve")}
-                  disabled={isBusy}
-                >
-                  {tr.approve}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-compact"
-                  onClick={() => handleDecision(ticket.id, "split")}
-                  disabled={isBusy}
-                >
-                  {tr.split}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-reject btn-compact"
-                  onClick={() => handleDecision(ticket.id, "reject")}
-                  disabled={isBusy}
-                >
-                  {tr.reject}
-                </button>
               </div>
             </article>
           );

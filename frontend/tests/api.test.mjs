@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ApiError,
+  computeAnalytics,
   computeDedupStats,
   extractFakeFlags,
   extractTicketReasons,
@@ -11,6 +12,7 @@ import {
   formatSlaRemaining,
   getApiBaseUrl,
   getSeverityColor,
+  getTimelineStage,
   normalizeReportResult,
   resolveAssetUrl,
   runDemoScenario,
@@ -390,4 +392,63 @@ test("i18n returns both English and Hindi strings and formats demo counter", () 
     formatSlaRemaining("2026-12-16T13:30:00Z", "open", Date.parse("2026-12-16T10:00:00Z"), "hi").label,
     "3h 30m शेष"
   );
+  const kn = getText("kn");
+  assert.ok(kn.home.heroTitle.length > 0);
+  assert.equal(
+    formatSlaRemaining("2026-12-16T13:30:00Z", "open", Date.parse("2026-12-16T10:00:00Z"), "kn").label,
+    "3h 30m ಬಾಕಿ"
+  );
+});
+
+test("computeAnalytics derives real KPI, duplicate reduction, and SLA compliance metrics", () => {
+  const now = Date.parse("2026-12-16T10:00:00Z");
+  const stats = computeAnalytics(
+    [
+      {
+        id: 1,
+        category: "waterlogging",
+        severity: 4,
+        danger: false,
+        status: "open",
+        report_count: 25,
+        sla_deadline: "2026-12-16T15:00:00Z",
+      },
+      {
+        id: 2,
+        category: "open_manhole",
+        severity: 5,
+        danger: true,
+        status: "open",
+        report_count: 1,
+        sla_deadline: "2026-12-16T09:00:00Z", // overdue
+      },
+      {
+        id: 3,
+        category: "pothole",
+        severity: 2,
+        danger: false,
+        status: "resolved",
+        report_count: 1,
+        sla_deadline: "2026-12-15T09:00:00Z",
+      },
+    ],
+    now
+  );
+
+  assert.equal(stats.totalReports, 27);
+  assert.equal(stats.totalTickets, 3);
+  assert.equal(stats.activeUnique, 2);
+  assert.equal(stats.criticalCount, 1);
+  assert.equal(stats.duplicatesMerged, 24);
+  assert.equal(stats.resolvedCount, 1);
+  assert.equal(stats.duplicateReductionPct, 89);
+  assert.equal(stats.slaCompliancePct, 67);
+});
+
+test("getTimelineStage maps ticket statuses to 5-step progress index", () => {
+  assert.equal(getTimelineStage({ status: "open", needs_review: false }), 0);
+  assert.equal(getTimelineStage({ status: "needs_review", needs_review: true }), 1);
+  assert.equal(getTimelineStage({ status: "assigned" }), 2);
+  assert.equal(getTimelineStage({ status: "in_progress" }), 3);
+  assert.equal(getTimelineStage({ status: "resolved" }), 4);
 });

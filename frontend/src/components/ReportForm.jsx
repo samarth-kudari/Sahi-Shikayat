@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { submitReport, transcribeAudio } from "../api";
 import { getText } from "../i18n";
+import { AlertIcon, CameraIcon, MicIcon, PinIcon } from "./Icons";
 
-// Choose a MediaRecorder MIME type supported by the current mobile/desktop browser.
 function pickSupportedAudioMime() {
   if (typeof MediaRecorder === "undefined") return "";
   const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
@@ -13,17 +13,19 @@ function pickSupportedAudioMime() {
 }
 
 /**
- * Screen 1: Mobile-first Citizen Issue Report Form.
- * Captures photo + auto GPS + multilingual text or voice note -> POST /reports.
+ * 3-step Citizen Issue Reporting Wizard:
+ * Step 1: Capture (photo + auto GPS + manual fallback)
+ * Step 2: Details (multilingual text + MediaRecorder voice note)
+ * Step 3: Confirmation & Submit -> POST /reports
  */
 export default function ReportForm({ lang = "en", onSuccess }) {
   const t = getText(lang);
   const tr = t.report;
 
+  const [step, setStep] = useState(1); // 1 | 2 | 3
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState("");
 
-  // GPS state: "loading" | "ready" | "denied" | "unavailable" | "error"
   const [gpsStatus, setGpsStatus] = useState("loading");
   const [gpsCoords, setGpsCoords] = useState({ lat: null, lng: null, accuracy: null });
   const [manualOpen, setManualOpen] = useState(false);
@@ -32,13 +34,11 @@ export default function ReportForm({ lang = "en", onSuccess }) {
 
   const [note, setNote] = useState("");
 
-  // Voice recording & transcription state
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState("");
 
-  // Form submission state
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
@@ -57,7 +57,6 @@ export default function ReportForm({ lang = "en", onSuccess }) {
     }
 
     setGpsStatus("loading");
-
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude, accuracy } = position.coords;
@@ -69,13 +68,9 @@ export default function ReportForm({ lang = "en", onSuccess }) {
         setGpsStatus("ready");
       },
       (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          setGpsStatus("denied");
-        } else if (err.code === err.TIMEOUT) {
-          setGpsStatus("timeout");
-        } else {
-          setGpsStatus("error");
-        }
+        if (err.code === err.PERMISSION_DENIED) setGpsStatus("denied");
+        else if (err.code === err.TIMEOUT) setGpsStatus("timeout");
+        else setGpsStatus("error");
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
     );
@@ -142,9 +137,7 @@ export default function ReportForm({ lang = "en", onSuccess }) {
         : new MediaRecorder(stream);
 
       recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
+        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
       };
 
       recorder.onstop = async () => {
@@ -180,9 +173,7 @@ export default function ReportForm({ lang = "en", onSuccess }) {
       recorder.start();
       setRecordSeconds(0);
       setRecording(true);
-      timerRef.current = setInterval(() => {
-        setRecordSeconds((s) => s + 1);
-      }, 1000);
+      timerRef.current = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
     } catch (err) {
       stopTracks();
       setRecording(false);
@@ -221,18 +212,33 @@ export default function ReportForm({ lang = "en", onSuccess }) {
     return null;
   };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
+  const goToStep2 = () => {
     setSubmitError("");
-
     if (!photoFile) {
       setSubmitError(tr.missingPhoto);
       return;
     }
+    if (!resolveCoords()) {
+      setSubmitError(tr.missingLocation);
+      setManualOpen(true);
+      return;
+    }
+    setStep(2);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSubmitError("");
 
     const coords = resolveCoords();
+    if (!photoFile) {
+      setSubmitError(tr.missingPhoto);
+      setStep(1);
+      return;
+    }
     if (!coords) {
       setSubmitError(tr.missingLocation);
+      setStep(1);
       setManualOpen(true);
       return;
     }
@@ -264,180 +270,280 @@ export default function ReportForm({ lang = "en", onSuccess }) {
             ? tr.gpsUnavailable
             : tr.gpsError;
 
+  const coords = resolveCoords();
+
   return (
     <form className="card report-form" onSubmit={handleSubmit} noValidate>
-      <div className="form-section">
-        <label className="section-label">{tr.photoLabel}</label>
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="sr-only"
-          onChange={handlePhotoChange}
-          aria-label={tr.takePhoto}
-        />
-        <input
-          ref={galleryInputRef}
-          type="file"
-          accept="image/*"
-          className="sr-only"
-          onChange={handlePhotoChange}
-          aria-label={tr.choosePhoto}
-        />
+      <div className="wizard-steps" role="tablist" aria-label="Reporting steps">
+        {[tr.wizardStep1, tr.wizardStep2, tr.wizardStep3].map((label, idx) => {
+          const stepNum = idx + 1;
+          return (
+            <button
+              key={label}
+              type="button"
+              className={`wizard-pill ${step === stepNum ? "is-active" : step > stepNum ? "is-done" : ""}`}
+              onClick={() => {
+                if (stepNum === 1 || (stepNum === 2 && photoFile && coords) || (stepNum === 3 && photoFile && coords)) {
+                  setStep(stepNum);
+                }
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
 
-        {photoPreviewUrl ? (
-          <div className="photo-preview-wrap">
-            <img
-              src={photoPreviewUrl}
-              alt="Selected issue preview"
-              className="photo-preview"
-              decoding="async"
+      <div className="safety-banner">
+        <AlertIcon size={16} />
+        <span>{tr.safetyNote}</span>
+      </div>
+
+      {step === 1 && (
+        <>
+          <div className="form-section">
+            <label className="section-label">
+              <CameraIcon size={16} /> {tr.photoLabel}
+            </label>
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              onChange={handlePhotoChange}
+              aria-label={tr.takePhoto}
             />
-            <div className="photo-actions">
-              <span className="muted photo-name">{photoFile?.name}</span>
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={handlePhotoChange}
+              aria-label={tr.choosePhoto}
+            />
+
+            {photoPreviewUrl ? (
+              <div className="photo-preview-wrap">
+                <img
+                  src={photoPreviewUrl}
+                  alt="Selected issue preview"
+                  className="photo-preview"
+                  decoding="async"
+                />
+                <div className="photo-actions">
+                  <span className="muted photo-name">{photoFile?.name}</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={clearPhoto}
+                    disabled={submitting}
+                  >
+                    {tr.removePhoto}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="button-grid">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={submitting}
+                >
+                  {tr.takePhoto}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => galleryInputRef.current?.click()}
+                  disabled={submitting}
+                >
+                  {tr.choosePhoto}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="form-section">
+            <div className="row-between">
+              <label className="section-label">
+                <PinIcon size={16} /> {tr.gpsLabel}
+              </label>
               <button
                 type="button"
-                className="btn btn-ghost"
-                onClick={clearPhoto}
-                disabled={submitting}
+                className="btn btn-link"
+                onClick={captureGps}
+                disabled={gpsStatus === "loading" || submitting}
               >
-                {tr.removePhoto}
+                {gpsStatus === "loading" ? tr.locating : tr.retryGps}
               </button>
             </div>
-          </div>
-        ) : (
-          <div className="button-grid">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => cameraInputRef.current?.click()}
-              disabled={submitting}
-            >
-              {tr.takePhoto}
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => galleryInputRef.current?.click()}
-              disabled={submitting}
-            >
-              {tr.choosePhoto}
-            </button>
-          </div>
-        )}
-      </div>
 
-      <div className="form-section">
-        <div className="row-between">
-          <label className="section-label">{tr.gpsLabel}</label>
-          <button
-            type="button"
-            className="btn btn-link"
-            onClick={captureGps}
-            disabled={gpsStatus === "loading" || submitting}
-          >
-            {gpsStatus === "loading" ? tr.locating : tr.retryGps}
-          </button>
-        </div>
+            <div className={`gps-box gps-${gpsStatus === "timeout" ? "error" : gpsStatus}`}>
+              {gpsStatus === "ready" ? (
+                <p className="gps-coords">
+                  <strong>{tr.gpsLocked}</strong>{" "}
+                  <span className="mono">
+                    {gpsCoords.lat}, {gpsCoords.lng}
+                  </span>{" "}
+                  <span className="muted">(±{gpsCoords.accuracy}m)</span>
+                </p>
+              ) : (
+                <p className="gps-status-text">{gpsText}</p>
+              )}
+            </div>
 
-        <div className={`gps-box gps-${gpsStatus === "timeout" ? "error" : gpsStatus}`}>
-          {gpsStatus === "ready" ? (
-            <p className="gps-coords">
-              <strong>{tr.gpsLocked}</strong>{" "}
-              <span className="mono">
-                {gpsCoords.lat}, {gpsCoords.lng}
-              </span>{" "}
-              <span className="muted">(±{gpsCoords.accuracy}m)</span>
+            {gpsStatus !== "ready" && (
+              <button
+                type="button"
+                className="btn btn-link manual-toggle"
+                onClick={() => setManualOpen((v) => !v)}
+              >
+                {manualOpen ? tr.manualHide : tr.manualShow}
+              </button>
+            )}
+
+            {manualOpen && gpsStatus !== "ready" && (
+              <div className="manual-coords">
+                <input
+                  type="number"
+                  step="any"
+                  placeholder={tr.latPlaceholder}
+                  value={manualLat}
+                  onChange={(e) => setManualLat(e.target.value)}
+                  disabled={submitting}
+                  aria-label={tr.latPlaceholder}
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder={tr.lngPlaceholder}
+                  value={manualLng}
+                  onChange={(e) => setManualLng(e.target.value)}
+                  disabled={submitting}
+                  aria-label={tr.lngPlaceholder}
+                />
+              </div>
+            )}
+          </div>
+
+          {submitError && (
+            <p className="alert alert-error" role="alert">
+              {submitError}
             </p>
-          ) : (
-            <p className="gps-status-text">{gpsText}</p>
           )}
-        </div>
 
-        {gpsStatus !== "ready" && (
-          <button
-            type="button"
-            className="btn btn-link manual-toggle"
-            onClick={() => setManualOpen((v) => !v)}
-          >
-            {manualOpen ? tr.manualHide : tr.manualShow}
+          <button type="button" className="btn btn-primary btn-full" onClick={goToStep2}>
+            {t.nextStep}
           </button>
-        )}
-
-        {manualOpen && gpsStatus !== "ready" && (
-          <div className="manual-coords">
-            <input
-              type="number"
-              step="any"
-              placeholder={tr.latPlaceholder}
-              value={manualLat}
-              onChange={(e) => setManualLat(e.target.value)}
-              disabled={submitting}
-              aria-label={tr.latPlaceholder}
-            />
-            <input
-              type="number"
-              step="any"
-              placeholder={tr.lngPlaceholder}
-              value={manualLng}
-              onChange={(e) => setManualLng(e.target.value)}
-              disabled={submitting}
-              aria-label={tr.lngPlaceholder}
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="form-section">
-        <div className="row-between">
-          <label className="section-label" htmlFor="issue-note">
-            {tr.noteLabel}
-          </label>
-          <button
-            type="button"
-            className={`btn btn-mic ${recording ? "is-recording" : ""}`}
-            onClick={recording ? stopRecording : startRecording}
-            disabled={transcribing || submitting}
-          >
-            {transcribing
-              ? tr.transcribing
-              : recording
-                ? `${tr.micStop} (${recordSeconds}s)`
-                : tr.micStart}
-          </button>
-        </div>
-
-        <textarea
-          id="issue-note"
-          rows={3}
-          maxLength={400}
-          placeholder={tr.notePlaceholder}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          disabled={submitting}
-        />
-
-        {voiceError && (
-          <p className="alert alert-warn" role="alert">
-            {voiceError}
-          </p>
-        )}
-      </div>
-
-      {submitError && (
-        <p className="alert alert-error" role="alert">
-          {submitError}
-        </p>
+        </>
       )}
 
-      <button
-        type="submit"
-        className="btn btn-primary btn-full"
-        disabled={submitting || transcribing || recording}
-      >
-        {submitting ? tr.submitting : tr.submit}
-      </button>
+      {step === 2 && (
+        <>
+          <div className="form-section">
+            <div className="row-between">
+              <label className="section-label" htmlFor="issue-note">
+                {tr.noteLabel}
+              </label>
+              <button
+                type="button"
+                className={`btn btn-mic ${recording ? "is-recording" : ""}`}
+                onClick={recording ? stopRecording : startRecording}
+                disabled={transcribing || submitting}
+              >
+                <MicIcon size={15} />
+                {transcribing
+                  ? tr.transcribing
+                  : recording
+                    ? `${tr.micStop} (${recordSeconds}s)`
+                    : tr.micStart}
+              </button>
+            </div>
+
+            <textarea
+              id="issue-note"
+              rows={4}
+              maxLength={400}
+              placeholder={tr.notePlaceholder}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              disabled={submitting}
+            />
+
+            {voiceError && (
+              <p className="alert alert-warn" role="alert">
+                {voiceError}
+              </p>
+            )}
+          </div>
+
+          <div className="button-grid wizard-nav">
+            <button type="button" className="btn btn-outline" onClick={() => setStep(1)}>
+              {t.back}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary wizard-next"
+              onClick={() => setStep(3)}
+              disabled={recording || transcribing}
+            >
+              {t.nextStep}
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 3 && (
+        <>
+          <div className="confirm-summary">
+            <h3 className="section-heading">{tr.reviewHeading}</h3>
+            {photoPreviewUrl && (
+              <img src={photoPreviewUrl} alt="Confirm upload" className="confirm-thumb" />
+            )}
+            <dl className="result-metrics">
+              <div className="metric">
+                <dt>{tr.photoLabel}</dt>
+                <dd>{tr.reviewChecklistPhoto}</dd>
+              </div>
+              <div className="metric">
+                <dt>{tr.reviewChecklistGps}</dt>
+                <dd className="mono">
+                  {coords?.lat}, {coords?.lng}
+                </dd>
+              </div>
+            </dl>
+            <p className="muted">
+              <strong>{tr.reviewChecklistNote}:</strong> {note.trim() || tr.noNoteProvided}
+            </p>
+          </div>
+
+          {submitError && (
+            <p className="alert alert-error" role="alert">
+              {submitError}
+            </p>
+          )}
+
+          <div className="button-grid wizard-nav">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setStep(2)}
+              disabled={submitting}
+            >
+              {t.back}
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary wizard-next"
+              disabled={submitting}
+            >
+              {submitting ? tr.submitting : tr.submit}
+            </button>
+          </div>
+        </>
+      )}
     </form>
   );
 }

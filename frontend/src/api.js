@@ -292,23 +292,34 @@ function formatDurationMinutes(totalMinutes) {
  */
 export function formatSlaRemaining(slaDeadlineIso, status, nowMs = Date.now(), lang = "en") {
   const isHi = lang === "hi";
+  const isKn = lang === "kn";
   if (status === "resolved") {
-    return { label: isHi ? "सुलझाया गया" : "Resolved", overdue: false };
+    return {
+      label: isHi ? "सुलझाया गया" : isKn ? "ಪರಿಹರಿಸಲಾಗಿದೆ" : "Resolved",
+      overdue: false,
+    };
   }
   const deadlineMs = Date.parse(slaDeadlineIso || "");
   if (!Number.isFinite(deadlineMs)) {
-    return { label: isHi ? "SLA उपलब्ध नहीं" : "SLA unavailable", overdue: false };
+    return {
+      label: isHi ? "SLA उपलब्ध नहीं" : isKn ? "SLA ಲಭ್ಯವಿಲ್ಲ" : "SLA unavailable",
+      overdue: false,
+    };
   }
   const diffMs = deadlineMs - nowMs;
   const formatted = formatDurationMinutes(Math.abs(diffMs) / 60000);
   if (diffMs <= 0) {
     return {
-      label: isHi ? `${formatted} से अधिक समय` : `Overdue by ${formatted}`,
+      label: isHi
+        ? `${formatted} से अधिक समय`
+        : isKn
+          ? `${formatted} ಮೀರಿದೆ`
+          : `Overdue by ${formatted}`,
       overdue: true,
     };
   }
   return {
-    label: isHi ? `${formatted} शेष` : `${formatted} left`,
+    label: isHi ? `${formatted} शेष` : isKn ? `${formatted} ಬಾಕಿ` : `${formatted} left`,
     overdue: false,
   };
 }
@@ -532,4 +543,71 @@ export function computeDedupStats(tickets) {
     totalReports,
     totalTickets: tickets.length,
   };
+}
+
+/**
+ * Compute live KPI, category, severity, duplicate reduction, and SLA compliance metrics
+ * strictly from real GET /tickets rows.
+ */
+export function computeAnalytics(tickets, nowMs = Date.now()) {
+  const list = Array.isArray(tickets) ? tickets : [];
+  const { totalReports, totalTickets } = computeDedupStats(list);
+  const duplicatesMerged = Math.max(0, totalReports - totalTickets);
+  const duplicateReductionPct =
+    totalReports > 0 ? Math.round((duplicatesMerged / totalReports) * 100) : 0;
+
+  let activeUnique = 0;
+  let criticalCount = 0;
+  let resolvedCount = 0;
+  let slaCompliantCount = 0;
+  const categoryCounts = {};
+  const severityCounts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+
+  for (const ticket of list) {
+    const status = String(ticket?.status || "open");
+    if (status === "resolved") resolvedCount += 1;
+    else if (status !== "rejected") activeUnique += 1;
+
+    if (Boolean(ticket?.danger) && status !== "resolved" && status !== "rejected") {
+      criticalCount += 1;
+    }
+
+    const sla = formatSlaRemaining(ticket?.sla_deadline, status, nowMs, "en");
+    if (!sla.overdue) slaCompliantCount += 1;
+
+    const cat = String(ticket?.category || "other");
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+
+    const sev = Math.max(1, Math.min(5, Number(ticket?.severity || 1)));
+    severityCounts[sev] = (severityCounts[sev] || 0) + 1;
+  }
+
+  const slaCompliancePct =
+    totalTickets > 0 ? Math.round((slaCompliantCount / totalTickets) * 100) : 100;
+
+  return {
+    totalReports,
+    totalTickets,
+    activeUnique,
+    criticalCount,
+    duplicatesMerged,
+    resolvedCount,
+    duplicateReductionPct,
+    slaCompliancePct,
+    categoryCounts,
+    severityCounts,
+  };
+}
+
+/**
+ * Map Ticket.status and Ticket.needs_review into a 0..4 vertical timeline step index:
+ * 0: Submitted, 1: Under Review, 2: Assigned, 3: In Progress, 4: Resolved
+ */
+export function getTimelineStage(ticket) {
+  if (!ticket || typeof ticket !== "object") return 0;
+  if (ticket.status === "resolved") return 4;
+  if (ticket.status === "in_progress") return 3;
+  if (ticket.status === "assigned") return 2;
+  if (ticket.needs_review || ticket.status === "needs_review") return 1;
+  return 0;
 }

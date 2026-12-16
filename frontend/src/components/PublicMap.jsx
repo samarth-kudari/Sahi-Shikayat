@@ -26,7 +26,10 @@ function createTicketDivIcon(ticket) {
 }
 
 /**
- * Screen 2: Public Map using Leaflet + OpenStreetMap tiles.
+ * Live Interactive City Map (Leaflet + OpenStreetMap):
+ * - Category, danger, and active filters
+ * - Marker mode vs Heatmap density circles (scaled by report_count & severity)
+ * - Current location center button
  */
 export default function PublicMap({
   lang = "en",
@@ -46,6 +49,8 @@ export default function PublicMap({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [viewMode, setViewMode] = useState("markers"); // "markers" | "heatmap"
   const [selectedTicket, setSelectedTicket] = useState(null);
 
   const loadTickets = useCallback(async () => {
@@ -96,14 +101,13 @@ export default function PublicMap({
   }, []);
 
   const visibleTickets = useMemo(() => {
-    if (filter === "danger") {
-      return tickets.filter((tk) => Boolean(tk.danger) && tk.status !== "resolved");
-    }
-    if (filter === "open") {
-      return tickets.filter((tk) => tk.status !== "resolved" && tk.status !== "rejected");
-    }
-    return tickets;
-  }, [tickets, filter]);
+    return tickets.filter((tk) => {
+      if (filter === "danger" && !(Boolean(tk.danger) && tk.status !== "resolved")) return false;
+      if (filter === "open" && (tk.status === "resolved" || tk.status === "rejected")) return false;
+      if (categoryFilter !== "all" && tk.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [tickets, filter, categoryFilter]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -118,12 +122,27 @@ export default function PublicMap({
       const lng = Number(ticket.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
 
-      const marker = L.marker([lat, lng], {
-        icon: createTicketDivIcon(ticket),
-        title: ticket.title || `${tm.ticketLabel} #${ticket.id}`,
-      });
-      marker.on("click", () => setSelectedTicket(ticket));
-      marker.addTo(layer);
+      if (viewMode === "heatmap") {
+        const count = Math.max(1, Number(ticket.report_count ?? 1));
+        const radiusMeters = Math.min(260, 45 + count * 10 + Number(ticket.severity ?? 1) * 14);
+        const color = getSeverityColor(ticket.severity, ticket.status);
+        const heatCircle = L.circle([lat, lng], {
+          radius: radiusMeters,
+          color,
+          weight: 1,
+          fillColor: color,
+          fillOpacity: 0.35,
+        });
+        heatCircle.on("click", () => setSelectedTicket(ticket));
+        heatCircle.addTo(layer);
+      } else {
+        const marker = L.marker([lat, lng], {
+          icon: createTicketDivIcon(ticket),
+          title: ticket.title || `${tm.ticketLabel} #${ticket.id}`,
+        });
+        marker.on("click", () => setSelectedTicket(ticket));
+        marker.addTo(layer);
+      }
       bounds.push([lat, lng]);
     }
 
@@ -131,10 +150,25 @@ export default function PublicMap({
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
       hasFitBoundsRef.current = true;
     }
-  }, [visibleTickets, tm.ticketLabel]);
+  }, [visibleTickets, viewMode, tm.ticketLabel]);
+
+  const handleCenterMe = () => {
+    if (!("geolocation" in navigator) || !mapInstanceRef.current) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        mapInstanceRef.current?.setView([pos.coords.latitude, pos.coords.longitude], 15);
+      },
+      () => {}
+    );
+  };
 
   const dangerCount = useMemo(
     () => tickets.filter((tk) => Boolean(tk.danger) && tk.status !== "resolved").length,
+    [tickets]
+  );
+
+  const categoryOptions = useMemo(
+    () => [...new Set(tickets.map((tk) => tk.category).filter(Boolean))],
     [tickets]
   );
 
@@ -165,34 +199,60 @@ export default function PublicMap({
               {tm.filterActive}
             </button>
           </div>
-          <button
-            type="button"
-            className="btn btn-outline btn-compact"
-            onClick={loadTickets}
-            disabled={loading}
-          >
-            {loading ? t.refreshing : t.refresh}
-          </button>
+
+          <div className="filter-pills">
+            <select
+              className="compact-select"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label={tm.allCategories}
+            >
+              <option value="all">{tm.allCategories}</option>
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {t.categories[cat] || cat}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={`pill-btn ${viewMode === "heatmap" ? "is-active" : ""}`}
+              onClick={() => setViewMode((v) => (v === "markers" ? "heatmap" : "markers"))}
+            >
+              {viewMode === "heatmap" ? tm.markersOn : tm.heatmapOn}
+            </button>
+            <button type="button" className="pill-btn" onClick={handleCenterMe}>
+              {tm.centerMe}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-compact"
+              onClick={loadTickets}
+              disabled={loading}
+            >
+              {loading ? t.refreshing : t.refresh}
+            </button>
+          </div>
         </div>
 
         <div className="map-legend" aria-label="Severity legend">
           <span>
-            <i className="dot" style={{ background: "#dc2626" }} /> {tm.legendSev5}
+            <i className="dot" style={{ background: "#EF4444" }} /> {tm.legendSev5}
           </span>
           <span>
-            <i className="dot" style={{ background: "#ea580c" }} /> {tm.legendSev4}
+            <i className="dot" style={{ background: "#F97316" }} /> {tm.legendSev4}
           </span>
           <span>
-            <i className="dot" style={{ background: "#d97706" }} /> {tm.legendSev3}
+            <i className="dot" style={{ background: "#EAB308" }} /> {tm.legendSev3}
           </span>
           <span>
-            <i className="dot" style={{ background: "#2563eb" }} /> {tm.legendSev2}
+            <i className="dot" style={{ background: "#2563EB" }} /> {tm.legendSev2}
           </span>
           <span>
-            <i className="dot" style={{ background: "#0d9488" }} /> {tm.legendSev1}
+            <i className="dot" style={{ background: "#00A99D" }} /> {tm.legendSev1}
           </span>
           <span>
-            <i className="dot" style={{ background: "#16a34a" }} /> {tm.legendResolved}
+            <i className="dot" style={{ background: "#22C55E" }} /> {tm.legendResolved}
           </span>
         </div>
       </div>
