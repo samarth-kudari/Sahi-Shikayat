@@ -1,0 +1,4 @@
+# P2 AI Classification dependencies (approved hackathon stack + python-dotenv)
+google-genai>=1.0.0
+pillow>=10.0.0
+python-dotenv>=1.0.0
