@@ -611,3 +611,56 @@ export function getTimelineStage(ticket) {
   if (ticket.needs_review || ticket.status === "needs_review") return 1;
   return 0;
 }
+
+/**
+ * Bucket active tickets into SLA urgency bands matching the Officer Command Dashboard:
+ * withinSla (> 6h), twoToSixH (2h..6h), underTwoH (0..2h), overdue (<= 0).
+ */
+export function computeSlaBuckets(tickets, nowMs = Date.now()) {
+  const active = (Array.isArray(tickets) ? tickets : []).filter(
+    (t) => t?.status !== "resolved" && t?.status !== "rejected"
+  );
+  const counts = { withinSla: 0, twoToSixH: 0, underTwoH: 0, overdue: 0, totalActive: active.length };
+
+  for (const ticket of active) {
+    const deadlineMs = Date.parse(ticket?.sla_deadline || "");
+    if (!Number.isFinite(deadlineMs)) {
+      counts.withinSla += 1;
+      continue;
+    }
+    const hoursLeft = (deadlineMs - nowMs) / 3600000;
+    if (hoursLeft <= 0) counts.overdue += 1;
+    else if (hoursLeft <= 2) counts.underTwoH += 1;
+    else if (hoursLeft <= 6) counts.twoToSixH += 1;
+    else counts.withinSla += 1;
+  }
+
+  return counts;
+}
+
+export function computeWardBreakdown(tickets) {
+  const map = {};
+  for (const t of Array.isArray(tickets) ? tickets : []) {
+    const ward = String(t?.ward || "Unassigned").trim() || "Unassigned";
+    map[ward] = (map[ward] || 0) + 1;
+  }
+  return Object.entries(map)
+    .map(([ward, count]) => ({ ward, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+}
+
+export function formatShortTimestamp(iso) {
+  const ms = Date.parse(iso || "");
+  if (!Number.isFinite(ms)) return "—";
+  try {
+    return new Date(ms).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return String(iso);
+  }
+}

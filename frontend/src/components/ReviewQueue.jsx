@@ -3,16 +3,17 @@ import {
   extractFakeFlags,
   extractTicketReasons,
   fetchReviewQueue,
+  formatShortTimestamp,
   resolveAssetUrl,
   submitReviewDecision,
 } from "../api";
 import { formatTemplate, getText } from "../i18n";
 
 /**
- * 3-Column Digital Evidence & Review Queue:
- * Col 1: Submitted Evidence (photo, ticket ID, timestamp)
- * Col 2: Verification Checks (authenticity score, EXIF camera/timestamp/GPS delta)
- * Col 3: Verdict & Actions (soft flag chips + plain-English reasons + Approve/Split/Reject)
+ * 3-Column Digital Evidence Verification & Review Queue (Image 5):
+ * Col 1: Submitted Evidence (photo, ID, timestamp)
+ * Col 2: Verification Checks (pHash, EXIF metadata, timestamp & GPS consistency cards)
+ * Col 3: Verdict, Authenticity Score bar, Reasons for Flagging, and Approve/Split/Reject
  */
 export default function ReviewQueue({ lang = "en" }) {
   const t = getText(lang);
@@ -104,7 +105,10 @@ export default function ReviewQueue({ lang = "en" }) {
           const latestReport =
             Array.isArray(ticket.reports) && ticket.reports.length > 0 ? ticket.reports[0] : {};
           const exif = latestReport.exif || {};
-          const isReused = flags.some((f) => f.code === "PHOTO_REUSED");
+          const photoScore =
+            typeof latestReport.photo_score === "number" ? latestReport.photo_score : 100;
+          const flagCodes = new Set(flags.map((f) => f.code));
+          const isReused = flagCodes.has("PHOTO_REUSED");
           const verdictLabel = isReused
             ? tr.reusedLabel
             : flags.length > 0
@@ -114,6 +118,7 @@ export default function ReviewQueue({ lang = "en" }) {
 
           return (
             <article key={ticket.id} className="card evidence-card">
+              {/* Column 1: Submitted Evidence */}
               <div className="evidence-col">
                 <p className="evidence-col-title">{tr.colEvidence}</p>
                 <div className="row-between wrap-row">
@@ -131,38 +136,58 @@ export default function ReviewQueue({ lang = "en" }) {
                     decoding="async"
                   />
                 )}
-                <p className="muted mono">{ticket.created_at}</p>
+                <p className="muted mono">{formatShortTimestamp(ticket.created_at)}</p>
               </div>
 
+              {/* Column 2: Verification Checks (Image 5 stacked cards) */}
               <div className="evidence-col">
                 <p className="evidence-col-title">{tr.colChecks}</p>
-                <dl className="evidence-dl">
-                  <div>
-                    <dt>{tr.photoScore}</dt>
-                    <dd>{latestReport.photo_score ?? "—"} / 100</dd>
+                <div className="check-stack">
+                  <div className={`check-row ${isReused ? "is-warn" : "is-ok"}`}>
+                    <span>Perceptual Hash (pHash)</span>
+                    <strong className="mono">
+                      {isReused ? "Matched (<= 8)" : latestReport.photo_hash || "Unique"}
+                    </strong>
                   </div>
-                  <div>
-                    <dt>{tr.exifCamera}</dt>
-                    <dd>{exif.camera || "—"}</dd>
+                  <div className={`check-row ${flagCodes.has("NO_EXIF") ? "is-soft" : "is-ok"}`}>
+                    <span>{tr.exifCamera}</span>
+                    <strong>{flagCodes.has("NO_EXIF") ? "Missing EXIF" : exif.camera || "Present"}</strong>
                   </div>
-                  <div>
-                    <dt>{tr.exifTimestamp}</dt>
-                    <dd className="mono">{exif.timestamp || "—"}</dd>
+                  <div className={`check-row ${flagCodes.has("OLD_PHOTO") ? "is-warn" : "is-ok"}`}>
+                    <span>{tr.exifTimestamp}</span>
+                    <strong className="mono">{exif.timestamp || "—"}</strong>
                   </div>
-                  <div>
-                    <dt>{tr.exifGpsDist}</dt>
-                    <dd>
+                  <div className={`check-row ${flagCodes.has("GPS_MISMATCH") ? "is-warn" : "is-ok"}`}>
+                    <span>{tr.exifGpsDist}</span>
+                    <strong>
                       {exif.gps_distance_m != null ? `${exif.gps_distance_m} m` : "—"}
-                    </dd>
+                    </strong>
                   </div>
-                </dl>
+                </div>
               </div>
 
+              {/* Column 3: Verdict, Score Bar, Reasons & Actions */}
               <div className="evidence-col">
                 <p className="evidence-col-title">{tr.colResults}</p>
-                <span className={`badge ${flags.length > 0 ? "badge-warn" : "badge-status-resolved"}`}>
-                  {verdictLabel}
-                </span>
+                <div className={`verdict-banner ${flags.length > 0 ? "is-warn" : "is-ok"}`}>
+                  <strong>{verdictLabel}</strong>
+                </div>
+
+                <div className="score-meter-wrap">
+                  <div className="row-between">
+                    <span className="muted">{tr.photoScore}</span>
+                    <strong>{photoScore}%</strong>
+                  </div>
+                  <div className="bar-track">
+                    <div
+                      className="bar-fill"
+                      style={{
+                        width: `${photoScore}%`,
+                        background: photoScore >= 75 ? "#22C55E" : photoScore >= 45 ? "#EAB308" : "#EF4444",
+                      }}
+                    />
+                  </div>
+                </div>
 
                 {flags.length > 0 && (
                   <ul className="flag-chip-list">

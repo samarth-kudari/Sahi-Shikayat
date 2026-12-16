@@ -4,6 +4,8 @@ import {
   ApiError,
   computeAnalytics,
   computeDedupStats,
+  computeSlaBuckets,
+  computeWardBreakdown,
   extractFakeFlags,
   extractTicketReasons,
   fetchReviewQueue,
@@ -451,4 +453,35 @@ test("getTimelineStage maps ticket statuses to 5-step progress index", () => {
   assert.equal(getTimelineStage({ status: "assigned" }), 2);
   assert.equal(getTimelineStage({ status: "in_progress" }), 3);
   assert.equal(getTimelineStage({ status: "resolved" }), 4);
+});
+
+test("computeSlaBuckets and computeWardBreakdown summarize active urgency and wards", () => {
+  const now = Date.parse("2026-12-16T10:00:00Z");
+  const buckets = computeSlaBuckets(
+    [
+      { status: "open", sla_deadline: "2026-12-16T09:00:00Z" }, // overdue
+      { status: "open", sla_deadline: "2026-12-16T11:30:00Z" }, // <2h
+      { status: "in_progress", sla_deadline: "2026-12-16T14:00:00Z" }, // 2-6h
+      { status: "open", sla_deadline: "2026-12-17T12:00:00Z" }, // >6h
+      { status: "resolved", sla_deadline: "2026-12-16T08:00:00Z" }, // excluded
+    ],
+    now
+  );
+  assert.deepEqual(buckets, {
+    withinSla: 1,
+    twoToSixH: 1,
+    underTwoH: 1,
+    overdue: 1,
+    totalActive: 4,
+  });
+
+  const wards = computeWardBreakdown([
+    { ward: "Indiranagar" },
+    { ward: "Indiranagar" },
+    { ward: "Domlur" },
+  ]);
+  assert.deepEqual(wards, [
+    { ward: "Indiranagar", count: 2 },
+    { ward: "Domlur", count: 1 },
+  ]);
 });
