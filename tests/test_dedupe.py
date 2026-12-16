@@ -162,9 +162,12 @@ def test_borderline_calls_vision_judge_and_caches_result(monkeypatch):
             {"same_issue": True, "reason": "Both images show the same water-filled crater."}
         )
 
+    import backend
+
     fake_llm = types.ModuleType("backend.llm")
     fake_llm.judge_same_issue = fake_judge
     monkeypatch.setitem(sys.modules, "backend.llm", fake_llm)
+    monkeypatch.setattr(backend, "llm", fake_llm, raising=False)
 
     first = dedupe.find_duplicate(_sample_report(), [_sample_ticket()])
     second = dedupe.find_duplicate(_sample_report(), [_sample_ticket()])
