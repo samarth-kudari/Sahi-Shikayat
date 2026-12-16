@@ -258,3 +258,121 @@ export async function submitReport({
 
   return normalizeReportResult(data);
 }
+
+export function resolveAssetUrl(pathOrUrl, baseUrl) {
+  const raw = String(pathOrUrl ?? "").trim();
+  if (!raw) return "";
+  if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+  const normalizedPath = raw.startsWith("/") ? raw : `/${raw}`;
+  return `${getApiBaseUrl(baseUrl)}${normalizedPath}`;
+}
+
+export function getSeverityColor(severity, status) {
+  if (status === "resolved") return "#16a34a";
+  const sev = Number(severity);
+  if (sev >= 5) return "#dc2626";
+  if (sev === 4) return "#ea580c";
+  if (sev === 3) return "#d97706";
+  if (sev === 2) return "#2563eb";
+  return "#0d9488";
+}
+
+function formatDurationMinutes(totalMinutes) {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const remMins = mins % 60;
+  if (days >= 1) return `${days}d ${hours}h`;
+  if (hours >= 1) return `${hours}h ${remMins}m`;
+  return `${remMins}m`;
+}
+
+/**
+ * Compute human-readable SLA countdown or overdue text from ticket.sla_deadline.
+ */
+export function formatSlaRemaining(slaDeadlineIso, status, nowMs = Date.now()) {
+  if (status === "resolved") {
+    return { label: "Resolved", overdue: false };
+  }
+  const deadlineMs = Date.parse(slaDeadlineIso || "");
+  if (!Number.isFinite(deadlineMs)) {
+    return { label: "SLA unavailable", overdue: false };
+  }
+  const diffMs = deadlineMs - nowMs;
+  const formatted = formatDurationMinutes(Math.abs(diffMs) / 60000);
+  if (diffMs <= 0) {
+    return { label: `Overdue by ${formatted}`, overdue: true };
+  }
+  return { label: `${formatted} left`, overdue: false };
+}
+
+/**
+ * Gather deduplicated plain-English decision reasons & soft photo flags for a ticket drawer.
+ */
+export function extractTicketReasons(ticket) {
+  if (!ticket || typeof ticket !== "object") return [];
+  const reasons = [];
+
+  for (const field of [ticket.ai_reason, ticket.review_reason, ticket.resolution_note]) {
+    if (typeof field === "string" && field.trim()) {
+      reasons.push(field.trim());
+    }
+  }
+
+  if (Array.isArray(ticket.reports)) {
+    for (const report of ticket.reports) {
+      if (!report || typeof report !== "object") continue;
+      if (Array.isArray(report.dedupe_reasons)) {
+        for (const r of report.dedupe_reasons) {
+          if (typeof r === "string" && r.trim()) reasons.push(r.trim());
+        }
+      }
+      if (typeof report.ai_reason === "string" && report.ai_reason.trim()) {
+        reasons.push(report.ai_reason.trim());
+      }
+      if (Array.isArray(report.fake_flags)) {
+        for (const flag of report.fake_flags) {
+          if (flag && typeof flag === "object" && flag.reason) {
+            reasons.push(`${flag.code || "FLAG"}: ${flag.reason}`);
+          }
+        }
+      }
+    }
+  }
+
+  return [...new Set(reasons)];
+}
+
+export async function fetchTickets({
+  status,
+  category,
+  danger,
+  baseUrl,
+  fetchImpl = fetch,
+} = {}) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (category) params.set("category", category);
+  if (typeof danger === "boolean") params.set("danger", String(danger));
+
+  const qs = params.toString();
+  const url = `${getApiBaseUrl(baseUrl)}/tickets${qs ? `?${qs}` : ""}`;
+  const data = await fetchWithTimeout(url, { method: "GET" }, REQUEST_TIMEOUT_MS, fetchImpl);
+  if (!Array.isArray(data)) {
+    throw new ApiError("Unexpected ticket list format from server.", 500, "BAD_RESPONSE");
+  }
+  return data;
+}
+
+export async function fetchTicketDetail(ticketId, { baseUrl, fetchImpl = fetch } = {}) {
+  const data = await fetchWithTimeout(
+    `${getApiBaseUrl(baseUrl)}/tickets/${ticketId}`,
+    { method: "GET" },
+    REQUEST_TIMEOUT_MS,
+    fetchImpl
+  );
+  if (!data || typeof data !== "object") {
+    throw new ApiError("Unexpected ticket detail format from server.", 500, "BAD_RESPONSE");
+  }
+  return data;
+}

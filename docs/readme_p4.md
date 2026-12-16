@@ -1,6 +1,6 @@
 # P4 Frontend — Sahi Shikayat (Civic Issue Triage PWA)
 
-Mobile-first React + Vite PWA for citizens to report civic issues and view triage results.
+Mobile-first React + Vite + Leaflet PWA for citizens to report civic issues and browse the live public issue map.
 
 ## Setup & Run
 
@@ -26,7 +26,7 @@ npm run build
 - **Multilingual Note & Voice**: Free-text note plus `MediaRecorder` mic recording sent to `POST /transcribe`.
 - **Submission & Result Card**: Submits multipart form data to `POST /reports` and displays `category`, `severity`, `danger` badge (`DANGER TO LIFE`), `ticket_id`, `report_count`, photo check flags, and `reasons`.
 
-## Assumed Backend Contract (verify against `SPEC.md`)
+## Screen 2 — Public Map
 
-- `POST /transcribe`: multipart field `audio` -> `{ text }` (also accepts `transcript` / `note`)
-- `POST /reports`: multipart fields `photo`, `lat`, `lng`, `note` -> `{ ticket_id, category, severity, danger, report_count, decision, reasons, flags, sla_hours }`
+- **Leaflet + OpenStreetMap**: Fetches `GET /tickets` and plots severity-colored markers with a `report_count` badge and red pulsing animation for active `danger` tickets.
+- **Ticket Drawer**: Tapping any marker opens a responsive drawer showing `category`, `status`, `report_count`, live `SLA time left`, deduplicated `decision reasons` (enriched from `GET /tickets/{id}`), and Before/After photos.

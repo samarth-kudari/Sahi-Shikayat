@@ -2,8 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ApiError,
+  extractTicketReasons,
+  fetchTicketDetail,
+  fetchTickets,
+  formatSlaRemaining,
   getApiBaseUrl,
+  getSeverityColor,
   normalizeReportResult,
+  resolveAssetUrl,
   submitReport,
   transcribeAudio,
 } from "../src/api.js";
@@ -138,4 +144,92 @@ test("submitReport maps network errors cleanly", async () => {
       }),
     (err) => err instanceof ApiError && err.code === "NETWORK"
   );
+});
+
+test("resolveAssetUrl prefixes API base URL for relative upload paths", () => {
+  assert.equal(
+    resolveAssetUrl("/uploads/abc.jpg", "http://localhost:8000/"),
+    "http://localhost:8000/uploads/abc.jpg"
+  );
+  assert.equal(
+    resolveAssetUrl("https://cdn.example.com/a.jpg", "http://localhost:8000"),
+    "https://cdn.example.com/a.jpg"
+  );
+  assert.equal(resolveAssetUrl(null, "http://localhost:8000"), "");
+});
+
+test("formatSlaRemaining formats remaining, overdue, and resolved tickets", () => {
+  const now = Date.parse("2026-12-16T10:00:00Z");
+  assert.deepEqual(
+    formatSlaRemaining("2026-12-16T13:30:00Z", "open", now),
+    { label: "3h 30m left", overdue: false }
+  );
+  assert.deepEqual(
+    formatSlaRemaining("2026-12-16T08:15:00Z", "open", now),
+    { label: "Overdue by 1h 45m", overdue: true }
+  );
+  assert.deepEqual(
+    formatSlaRemaining("2026-12-16T08:15:00Z", "resolved", now),
+    { label: "Resolved", overdue: false }
+  );
+});
+
+test("getSeverityColor maps severity levels and resolved status", () => {
+  assert.equal(getSeverityColor(5, "open"), "#dc2626");
+  assert.equal(getSeverityColor(3, "open"), "#d97706");
+  assert.equal(getSeverityColor(5, "resolved"), "#16a34a");
+});
+
+test("extractTicketReasons collects ticket and linked report reasons without duplicates", () => {
+  const reasons = extractTicketReasons({
+    ai_reason: "Open manhole near bus stop",
+    review_reason: "",
+    reports: [
+      {
+        dedupe_reasons: ["merged: 12 m, same category (open_manhole), similarity 0.90"],
+        ai_reason: "Open manhole near bus stop",
+        fake_flags: [{ code: "NO_EXIF", reason: "Missing EXIF metadata." }],
+      },
+    ],
+  });
+
+  assert.deepEqual(reasons, [
+    "Open manhole near bus stop",
+    "merged: 12 m, same category (open_manhole), similarity 0.90",
+    "NO_EXIF: Missing EXIF metadata.",
+  ]);
+});
+
+test("fetchTickets and fetchTicketDetail call expected endpoints", async () => {
+  const calls = [];
+  const mockFetch = async (url) => {
+    calls.push(url);
+    if (url.endsWith("/tickets/7")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ id: 7, category: "pothole", reports: [] }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify([{ id: 7, category: "pothole", report_count: 2 }]),
+    };
+  };
+
+  const list = await fetchTickets({
+    danger: true,
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  const detail = await fetchTicketDetail(7, {
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(calls[0], "http://localhost:8000/tickets?danger=true");
+  assert.equal(calls[1], "http://localhost:8000/tickets/7");
+  assert.equal(list.length, 1);
+  assert.equal(detail.id, 7);
 });
