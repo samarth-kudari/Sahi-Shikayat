@@ -158,66 +158,74 @@ export default function App() {
         )}
 
         <main className="app-main">
-          <Suspense fallback={<div className="card muted">{t.loadingScreen}</div>}>
-            {screen === "home" ? (
-              <LandingHome
-                lang={lang}
-                refreshSignal={mapRefreshTick}
-                onNavigate={setScreen}
-                onTicketsLoaded={handleTicketsLoaded}
-                onRunDemo={handleRunDemo}
-              />
-            ) : screen === "map" ? (
-              <PublicMap
-                lang={lang}
-                refreshSignal={mapRefreshTick}
-                onTicketsLoaded={handleTicketsLoaded}
-                onRunDemo={handleRunDemo}
-              />
-            ) : screen === "track" ? (
-              <TrackIssue lang={lang} refreshSignal={mapRefreshTick} />
-            ) : screen === "officer" ? (
-              <OfficerDashboard
-                lang={lang}
-                refreshSignal={mapRefreshTick}
-                onTicketsLoaded={handleTicketsLoaded}
-                onRunDemo={handleRunDemo}
-                onOpenEvidence={() => setScreen("review")}
-              />
-            ) : screen === "review" ? (
-              <ReviewQueue lang={lang} refreshSignal={mapRefreshTick} />
-            ) : reportResult ? (
-              <ResultCard
-                lang={lang}
-                result={reportResult}
-                onReportAnother={() => setReportResult(null)}
-              />
-            ) : (
-              <ReportForm
-                lang={lang}
-                onSuccess={(res) => {
-                  setReportResult(res);
-                  refreshStats();
-                }}
-              />
-            )}
-          </Suspense>
+          <div key={screen} className="screen-stage">
+            <Suspense fallback={<div className="card muted">{t.loadingScreen}</div>}>
+              {screen === "home" ? (
+                <LandingHome
+                  lang={lang}
+                  refreshSignal={mapRefreshTick}
+                  onNavigate={setScreen}
+                  onTicketsLoaded={handleTicketsLoaded}
+                  onRunDemo={handleRunDemo}
+                />
+              ) : screen === "map" ? (
+                <PublicMap
+                  lang={lang}
+                  refreshSignal={mapRefreshTick}
+                  onTicketsLoaded={handleTicketsLoaded}
+                  onRunDemo={handleRunDemo}
+                />
+              ) : screen === "track" ? (
+                <TrackIssue lang={lang} refreshSignal={mapRefreshTick} />
+              ) : screen === "officer" ? (
+                <OfficerDashboard
+                  lang={lang}
+                  refreshSignal={mapRefreshTick}
+                  onTicketsLoaded={handleTicketsLoaded}
+                  onRunDemo={handleRunDemo}
+                  onOpenEvidence={() => setScreen("review")}
+                />
+              ) : screen === "review" ? (
+                <ReviewQueue lang={lang} refreshSignal={mapRefreshTick} />
+              ) : reportResult ? (
+                <ResultCard
+                  lang={lang}
+                  result={reportResult}
+                  onReportAnother={() => setReportResult(null)}
+                />
+              ) : (
+                <ReportForm
+                  lang={lang}
+                  onSuccess={(res) => {
+                    setReportResult(res);
+                    refreshStats();
+                  }}
+                />
+              )}
+            </Suspense>
+          </div>
         </main>
       </div>
 
-      {/* Fixed Mobile Bottom Navigation matching Image 2 */}
+      {/* Fixed Mobile Bottom Navigation with primary Report action emphasis */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-        {navItems.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={`bottom-nav-btn ${screen === id ? "is-active" : ""}`}
-            onClick={() => setScreen(id)}
-          >
-            <Icon size={18} />
-            <span>{label}</span>
-          </button>
-        ))}
+        {navItems.map(({ id, label, Icon }) => {
+          const isPrimaryAction = id === "report";
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`bottom-nav-btn ${screen === id ? "is-active" : ""} ${isPrimaryAction ? "is-primary-tab" : ""}`}
+              onClick={() => setScreen(id)}
+              aria-current={screen === id ? "page" : undefined}
+            >
+              <span className="bottom-nav-icon">
+                <Icon size={isPrimaryAction ? 20 : 18} />
+              </span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

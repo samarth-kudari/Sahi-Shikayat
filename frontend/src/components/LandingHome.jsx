@@ -2,11 +2,11 @@ import React, { useEffect, useState } from "react";
 import { computeAnalytics, fetchTickets, resolveAssetUrl } from "../api";
 import { getText } from "../i18n";
 import BeforeAfterSlider from "./BeforeAfterSlider";
-import { AlertIcon, PinIcon, ShieldCityIcon } from "./Icons";
+import { AlertIcon, CameraIcon, PinIcon, ShieldCityIcon } from "./Icons";
 
 /**
- * Landing / Home screen with Midnight Navy hero, live database KPI cards,
- * 4-stage pipeline overview, and recently tracked/resolved issues.
+ * Landing / Home screen with Midnight Navy hero, realistic civic visuals,
+ * live database KPI cards, 4-stage pipeline overview, and recent issues.
  */
 export default function LandingHome({
   lang = "en",
@@ -59,33 +59,46 @@ export default function LandingHome({
           <div className="hero-actions">
             <button
               type="button"
-              className="btn btn-teal"
+              className="btn btn-teal btn-cta-glow"
               onClick={() => onNavigate("report")}
             >
-              {th.ctaReport}
+              <CameraIcon size={18} />
+              <span>{th.ctaReport}</span>
             </button>
             <button
               type="button"
               className="btn btn-hero-ghost"
               onClick={() => onNavigate("track")}
             >
-              {th.ctaTrack}
+              <span>{th.ctaTrack}</span>
             </button>
           </div>
         </div>
-        <div className="hero-visual" aria-hidden="true">
-          <div className="hero-mock-card">
-            <div className="hero-mock-row">
-              <PinIcon size={16} />
-              <span>50 m Smart Dedupe</span>
-            </div>
-            <div className="hero-mock-row is-danger">
-              <AlertIcon size={16} />
-              <span>4h Danger SLA Priority</span>
-            </div>
-            <div className="hero-mock-row is-ok">
-              <ShieldCityIcon size={16} />
-              <span>EXIF + pHash Evidence</span>
+
+        <div className="hero-visual">
+          <div className="hero-photo-card">
+            <img
+              src="/images/hero-civic-street.jpg"
+              alt="Monsoon street hazard monitoring with civic barricades"
+              className="hero-photo-img"
+              width="960"
+              height="540"
+              fetchPriority="high"
+            />
+            <div className="hero-photo-overlay">
+              <div className="hero-mock-row">
+                <PinIcon size={15} />
+                <span>50 m Smart Dedupe</span>
+              </div>
+              <div className="hero-mock-row is-danger">
+                <span className="pulse-dot" aria-hidden="true" />
+                <AlertIcon size={15} />
+                <span>4h Danger SLA Priority</span>
+              </div>
+              <div className="hero-mock-row is-ok">
+                <ShieldCityIcon size={15} />
+                <span>EXIF + pHash Evidence</span>
+              </div>
             </div>
           </div>
         </div>
@@ -93,26 +106,46 @@ export default function LandingHome({
 
       <section aria-label={th.statsCaption}>
         <div className="kpi-grid">
-          <div className="card kpi-card">
+          <button
+            type="button"
+            className="card kpi-card kpi-interactive"
+            onClick={() => onNavigate("map")}
+          >
             <span className="kpi-label">{th.kpiTotalReports}</span>
             <strong className="kpi-value">{metrics.totalReports}</strong>
-          </div>
-          <div className="card kpi-card">
+          </button>
+          <button
+            type="button"
+            className="card kpi-card kpi-interactive"
+            onClick={() => onNavigate("map")}
+          >
             <span className="kpi-label">{th.kpiActiveUnique}</span>
             <strong className="kpi-value">{metrics.activeUnique}</strong>
-          </div>
-          <div className="card kpi-card kpi-danger">
+          </button>
+          <button
+            type="button"
+            className="card kpi-card kpi-danger kpi-interactive"
+            onClick={() => onNavigate("officer")}
+          >
             <span className="kpi-label">{th.kpiCritical}</span>
             <strong className="kpi-value">{metrics.criticalCount}</strong>
-          </div>
-          <div className="card kpi-card kpi-teal">
+          </button>
+          <button
+            type="button"
+            className="card kpi-card kpi-teal kpi-interactive"
+            onClick={() => onNavigate("officer")}
+          >
             <span className="kpi-label">{th.kpiMerged}</span>
             <strong className="kpi-value">{metrics.duplicatesMerged}</strong>
-          </div>
-          <div className="card kpi-card kpi-ok">
+          </button>
+          <button
+            type="button"
+            className="card kpi-card kpi-ok kpi-interactive kpi-span-mobile"
+            onClick={() => onNavigate("map")}
+          >
             <span className="kpi-label">{th.kpiResolved}</span>
             <strong className="kpi-value">{metrics.resolvedCount}</strong>
-          </div>
+          </button>
         </div>
         <p className="muted stats-caption">{th.statsCaption}</p>
       </section>
@@ -127,18 +160,22 @@ export default function LandingHome({
         <h3 className="section-heading">{th.howTitle}</h3>
         <div className="how-grid">
           <div className="how-card">
+            <span className="how-step-badge">01</span>
             <h4>{th.step1Title}</h4>
             <p className="muted">{th.step1Desc}</p>
           </div>
           <div className="how-card">
+            <span className="how-step-badge">02</span>
             <h4>{th.step2Title}</h4>
             <p className="muted">{th.step2Desc}</p>
           </div>
           <div className="how-card">
+            <span className="how-step-badge">03</span>
             <h4>{th.step3Title}</h4>
             <p className="muted">{th.step3Desc}</p>
           </div>
           <div className="how-card">
+            <span className="how-step-badge">04</span>
             <h4>{th.step4Title}</h4>
             <p className="muted">{th.step4Desc}</p>
           </div>
@@ -158,15 +195,44 @@ export default function LandingHome({
         </div>
 
         {loading ? (
-          <p className="muted">{t.loadingScreen}</p>
+          <div className="skeleton-grid" aria-label={t.loadingScreen}>
+            <div className="skeleton-card" />
+            <div className="skeleton-card" />
+          </div>
         ) : highlighted.length === 0 ? (
-          <div className="empty-state">
-            <p className="muted">{th.recentEmpty}</p>
-            {onRunDemo && (
-              <button type="button" className="btn btn-demo btn-compact" onClick={onRunDemo}>
-                {t.runDemo}
-              </button>
-            )}
+          <div className="empty-showcase">
+            <div className="empty-showcase-media">
+              <img
+                src="/images/civic-resolved-road.jpg"
+                alt="Clean repaired urban street after civic maintenance"
+                className="empty-showcase-img"
+                width="960"
+                height="720"
+                loading="lazy"
+              />
+            </div>
+            <div className="empty-showcase-copy">
+              <p className="muted">{th.recentEmpty}</p>
+              <div className="hero-actions">
+                <button
+                  type="button"
+                  className="btn btn-teal btn-compact"
+                  onClick={() => onNavigate("report")}
+                >
+                  <CameraIcon size={16} />
+                  <span>{th.ctaReport}</span>
+                </button>
+                {onRunDemo && (
+                  <button
+                    type="button"
+                    className="btn btn-demo btn-compact"
+                    onClick={onRunDemo}
+                  >
+                    {t.runDemo}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="recent-grid">
