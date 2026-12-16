@@ -33,6 +33,7 @@ from backend.llm import (  # noqa: E402
     generate_json_from_image,
     generate_json_from_text,
 )
+from eval.eval_labelled import evaluate_labelled_folder, load_labelled_rows  # noqa: E402
 from eval.run_folder import evaluate_folder  # noqa: E402
 
 
@@ -503,3 +504,66 @@ def test_eval_folder_prints_table(tmp_path: Path):
     assert "b_selfie.png" in report
     assert "pothole" in report
     assert "Processed 2 image(s)" in report
+
+
+def test_eval_labelled_markdown_metrics_and_danger_recall(tmp_path: Path):
+    # Create 4 labelled images across pothole, open_manhole, live_wire, and garbage.
+    (tmp_path / "p1.jpg").write_bytes(_make_image_bytes("JPEG", color=(1, 2, 3)))
+    (tmp_path / "m1.jpg").write_bytes(_make_image_bytes("JPEG", color=(4, 5, 6)))
+    (tmp_path / "w1.jpg").write_bytes(_make_image_bytes("JPEG", color=(7, 8, 9)))
+    (tmp_path / "g1.jpg").write_bytes(_make_image_bytes("JPEG", color=(10, 11, 12)))
+
+    # UTF-8 BOM CSV with minimal required columns + optional note.
+    (tmp_path / "labels.csv").write_text(
+        "\ufefffilename,category,note\n"
+        "p1.jpg,pothole,deep pothole\n"
+        "m1.jpg,open_manhole,uncovered drain\n"
+        "w1.jpg,live_wire,sparking cable\n"
+        "g1.jpg,garbage,trash pile\n",
+        encoding="utf-8",
+    )
+
+    # Mock predictions:
+    # - p1: pothole (TP)
+    # - m1: misclassified as pothole with danger=False (missed danger!)
+    # - w1: live_wire with danger=True (TP)
+    # - g1: garbage (TP)
+    preds_by_note = {
+        "deep pothole": {"category": "pothole", "danger": False, "confidence": 0.9, "needs_review": False},
+        "uncovered drain": {"category": "pothole", "danger": False, "confidence": 0.7, "needs_review": False},
+        "sparking cable": {"category": "live_wire", "danger": True, "confidence": 0.95, "needs_review": False},
+        "trash pile": {"category": "garbage", "danger": False, "confidence": 0.85, "needs_review": False},
+    }
+
+    markdown, metrics, records = evaluate_labelled_folder(
+        tmp_path,
+        classifier_fn=lambda _img, note: preds_by_note[note],
+    )
+    assert len(records) == 4
+    assert metrics["correct"] == 3
+    assert metrics["accuracy"] == pytest.approx(0.75)
+    # Danger recall: 1 of 2 true danger samples flagged danger=True (50.0%).
+    assert metrics["danger_actual"] == 2
+    assert metrics["danger_flagged_tp"] == 1
+    assert metrics["danger_recall"] == pytest.approx(0.5)
+    # Pothole precision = 1/2 (50.0%), recall = 1/1 (100.0%).
+    pothole_row = next(r for r in metrics["per_category"] if r["category"] == "pothole")
+    assert pothole_row["precision"] == pytest.approx(0.5)
+    assert pothole_row["recall"] == pytest.approx(1.0)
+
+    assert "| Category | Precision | Recall | Support |" in markdown
+    assert "**Overall Accuracy:** 75.0% (3/4)" in markdown
+    assert "**Danger-Class Recall:** 50.0% (1/2)" in markdown
+    assert "`open_manhole` -> `pothole` (1x; e.g. `m1.jpg`)" in markdown
+
+
+def test_eval_labelled_validates_csv_errors(tmp_path: Path):
+    (tmp_path / "x.jpg").write_bytes(_make_image_bytes("JPEG"))
+    (tmp_path / "labels.csv").write_text("filename,category\nx.jpg,not_a_real_cat\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid category"):
+        load_labelled_rows(tmp_path, tmp_path / "labels.csv")
+
+    (tmp_path / "labels.csv").write_text("filename,category\nmissing.jpg,pothole\n", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="missing.jpg"):
+        load_labelled_rows(tmp_path, tmp_path / "labels.csv")
