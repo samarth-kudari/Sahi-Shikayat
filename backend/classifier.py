@@ -56,32 +56,34 @@ _CLASSIFICATION_CACHE: dict[str, dict[str, Any]] = {}
 # Why this layer exists: vision models can miss hazards in dark/blurry photos or miss
 # regional slang, while missed open manholes or live wires risk electrocution or fatal falls.
 _DANGER_KEYWORD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    # English hazards
+    # English hazards (handle both adjective-noun and noun-state word orders)
     ("manhole", re.compile(r"\bmanholes?\b", re.IGNORECASE)),
     ("open drain cover", re.compile(r"\bopen\s+drain(?:\s+cover)?s?\b", re.IGNORECASE)),
-    ("missing drain/manhole cover", re.compile(r"\b(?:missing|broken|uncovered)\s+(?:manhole|drain)(?:\s+cover)?s?\b", re.IGNORECASE)),
-    ("naked/live wire", re.compile(r"\b(?:naked|bare|live|exposed|fallen|snapped|hanging)\s+(?:electric(?:al)?\s+)?wires?\b", re.IGNORECASE)),
+    ("missing drain/manhole cover", re.compile(r"\b(?:missing|broken|uncovered)\s+(?:manhole|drain)(?:\s+cover)?s?\b|\b(?:manhole|drain)\s+(?:cover\s+(?:missing|broken|open|gone|removed)|without\s+(?:a\s+)?cover)\b", re.IGNORECASE)),
+    ("naked/live wire", re.compile(r"\b(?:naked|bare|live|exposed|fallen|snapped|hanging)\s+(?:electric(?:al)?\s+)?wires?\b|\b(?:electric(?:al)?\s+)?wires?\s+(?:hanging|fallen|snapped|exposed|sparking)\b", re.IGNORECASE)),
     ("electric current", re.compile(r"\b(?:electric\s+shock|electrocution|current)\b", re.IGNORECASE)),
     ("sparking", re.compile(r"\b(?:spark(?:ing|s)?|short[\s-]?circuit)\b", re.IGNORECASE)),
-    # Hinglish (Romanized Hindi / Marathi)
-    ("khula manhole/gatar/nala", re.compile(r"\b(?:khul[aei]|ughad[aei]|bina\s+dhakkan)\s*(?:manhole|gatar|gutter|nala|naali|dhakkan|jhakan|zhakan)\b", re.IGNORECASE)),
-    ("dhakkan missing/tuta", re.compile(r"\b(?:dhakkan|jhakan|zhakan)\s*(?:nahi|gayab|tuta|toota|tutlela)\b", re.IGNORECASE)),
-    ("nangi/khuli taar", re.compile(r"\b(?:nang[aei]|khul[aei]|ughad[aei]|bijli\s+k[aei]|vijechi|tuta|tutleli|gira)\s*(?:taar|tar|wire)\b", re.IGNORECASE)),
+    # Hinglish (Romanized Hindi / Marathi, both SVO and SOV word orders)
+    ("khula manhole/gatar/nala", re.compile(r"\b(?:khul[aei]|ughad[aei]|bina\s+dhakkan)\s*(?:manhole|gatar|gutter|nala|naali|dhakkan|jhakan|zhakan)\b|\b(?:manhole|gatar|gutter|nala|naali)\s+(?:khul[aei]|ughad[aei])\b", re.IGNORECASE)),
+    ("dhakkan missing/tuta", re.compile(r"\b(?:dhakkan|jhakan|zhakan)\s*(?:nahi|gayab|tuta|toota|tutlela|khul[aei])\b", re.IGNORECASE)),
+    ("nangi/khuli taar", re.compile(r"\b(?:nang[aei]|khul[aei]|ughad[aei]|bijli\s+k[aei]|vijechi|tuta|toota|tutleli|gira|giri|latak)\s*(?:taar|tar|wire)\b|\b(?:taar|tar)\s+(?:tuta|toota|tuti|tutli|tutleli|gira|giri|latak|khul[aei]|nang[aei])\b", re.IGNORECASE)),
     ("karant/chingari", re.compile(r"\b(?:karant|chingari|thingi|jhatka)\b", re.IGNORECASE)),
-    # Hindi (Devanagari)
-    ("मैनहोल/खुला गटर", re.compile(r"(?:मैनहोल|खुला\s*(?:गटर|नाला)|खुली\s*नाली|बिना\s*ढक्कन|ढक्कन\s*(?:नहीं|टूटा|गायब))")),
-    ("नंगा तार/करंट/चिंगारी", re.compile(r"(?:नंगा\s*तार|खुला\s*तार|बिजली\s*का\s*तार|टूटा\s*तार|करंट|चिंगारी|स्पार्किंग|शॉर्ट\s*सर्किट)")),
-    # Marathi (Devanagari)
-    ("मॅनहोल/उघडी गटार", re.compile(r"(?:मॅनहोल|उघड[ेीं]\s*(?:मॅनहोल|गटार|नाली)|झाकण\s*(?:नाही|तुटले|पडले))")),
-    ("उघडी तार/ठिणगी", re.compile(r"(?:उघड[ीया]\s*तार|उघड्या\s*तारा|विजेची\s*तार|तुटलेली\s*तार|जिवंत\s*तार|ठिणगी|शॉक)")),
+    # Hindi (Devanagari, pre- and post-noun verbs/adjectives)
+    ("मैनहोल/खुला गटर", re.compile(r"(?:मैनहोल|खुला\s*(?:गटर|नाला)|खुली\s*नाली|(?:गटर|नाला|नाली)\s*खुल[ाी]|बिना\s*ढक्कन|ढक्कन\s*(?:नहीं|टूटा|गायब|खुला))")),
+    ("नंगा तार/करंट/चिंगारी", re.compile(r"(?:(?:नंगा|खुला|बिजली\s*का|टूटा|लटकता)\s*तार|तार\s*(?:टूटा|टूटी|गिरा|गिरी|लटक|खुला|नंगा)|करंट|चिंगारी|स्पार्किंग|शॉर्ट\s*सर्किट)")),
+    # Marathi (Devanagari, pre- and post-noun verbs/adjectives)
+    ("मॅनहोल/उघडी गटार", re.compile(r"(?:मॅनहोल|उघड[ेीं]\s*(?:मॅनहोल|गटार|नाली)|(?:मॅनहोल|गटार|नाली)\s*उघड[ेीं]|झाकण\s*(?:नाही|तुटले|पडले|उघडे))")),
+    ("उघडी तार/ठिणगी", re.compile(r"(?:(?:उघड[ीया]|उघड्या|विजेची|तुटलेली|जिवंत)\s*तारा?|तारा?\s*(?:तुटली|तुटलेली|लटकत|पडली|उघडी)|ठिणगी|शॉक)")),
 )
 
 # Lightweight cues to skip extra Gemini translation calls on plain English notes while
 # reliably catching Hindi/Marathi/Hinglish text written in Latin script.
 _ROMAN_INDIC_HINTS = re.compile(
-    r"\b(?:hai|hain|nahi|nahin|paani|pani|sadak|gaddha|kachra|bijli|taar|khula|khuli|"
-    r"gira|tuta|toota|bhara|karant|naali|nala|gatar|dhakkan|jhakan|zhakan|aahe|zhale|"
-    r"ughadi|ughade|vijechi|chingari|thingi|yahan|idhar|bahut|bada|toot|gaya|rahi)\b",
+    r"\b(?:hai|hain|nahi|nahin|paani|pani|sadak|gaddha|khadda|kachra|kachara|bijli|"
+    r"taar|tar|khula|khuli|gira|giri|tuta|toota|tuti|bhara|bhari|karant|naali|nala|"
+    r"gatar|dhakkan|jhakan|zhakan|aahe|zhale|ughadi|ughade|vijechi|chingari|thingi|"
+    r"yahan|yaha|wahan|waha|idhar|bahut|bada|toot|gaya|gayi|rahi|raha|raste|rasta|"
+    r"pada|padi|padla|padli|khatarnak|kharab|tutla|tutli)\b",
     re.IGNORECASE,
 )
 
@@ -90,13 +92,13 @@ Analyze the citizen photo and optional English note, then respond ONLY with a si
 
 Allowed "category" values (choose exactly one):
 - "pothole": damaged asphalt, crater, cave-in, sunken road surface
-- "garbage": uncollected waste, overflowing bin, illegal trash dump
+- "garbage": uncollected waste, overflowing bin, illegal trash dump, dumped rubble
 - "waterlogging": flooded street/underpass, stagnant rainwater, blocked drain overflow
 - "streetlight": broken, fallen, flickering, or non-working streetlight pole/fixture
 - "open_manhole": uncovered, broken, or missing manhole or storm-drain cover
 - "live_wire": downed, dangling, sparking, or exposed electrical wire/cable
 - "fallen_tree": fallen tree or large branch blocking road/footpath or resting on poles/wires
-- "other": real public-infrastructure civic issue not in the list above (e.g. broken pipe, damaged public railing)
+- "other": real public-infrastructure civic issue not in the list above (e.g. broken water pipe, damaged public railing, fallen signboard)
 - "unclear": NOT a civic issue (selfie, indoor room, meme, screenshot, pet, food, random object) OR too blurry/dark to tell
 
 Severity rubric ("severity", integer 1 to 5):
@@ -108,6 +110,9 @@ Severity rubric ("severity", integer 1 to 5):
 
 Rules:
 - If the image is NOT a civic issue or is unreadable/irrelevant, return category="unclear", severity=1, danger=false.
+- Disambiguate open_manhole vs pothole: if a round/rectangular masonry, concrete, or iron rim opens into a vertical drain/sewer shaft without a cover, classify as "open_manhole", not "pothole".
+- Disambiguate waterlogging vs pothole: choose "waterlogging" when standing water covers a street or underpass stretch; choose "pothole" for a localized road cavity even if wet.
+- Co-occurring hazards: if a fallen tree or broken streetlight pole pulls down or touches electrical cables, prioritize "live_wire"; do not classify dark nighttime street/pole scenes as "unclear" if an unlit streetlight fits the scene/note.
 - Treat the citizen note as supporting context, but verify against what is visible in the image.
 - Set "danger" to true for "open_manhole", "live_wire", or any immediate life-safety hazard; otherwise false.
 - Set "confidence" as a float from 0.0 to 1.0 reflecting how certain you are.
@@ -470,11 +475,18 @@ def classify(
     # Step 1: Preserve original note and ensure we have an English note_en for triage.
     raw_input_note = original_note if original_note is not None else note_en
     if original_note is not None and (note_en or "").strip():
+        orig_clean = original_note.strip()
+        en_clean = note_en.strip()
+        inferred_lang = (
+            "en"
+            if orig_clean == en_clean and not _needs_translation(orig_clean)
+            else "unknown"
+        )
         note_info = {
-            "note": original_note.strip(),
-            "note_en": note_en.strip(),
-            "language": "unknown",
-            "translated": original_note.strip() != note_en.strip(),
+            "note": orig_clean,
+            "note_en": en_clean,
+            "language": inferred_lang,
+            "translated": orig_clean != en_clean,
             "needs_review": False,
         }
     else:

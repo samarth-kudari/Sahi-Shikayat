@@ -117,6 +117,9 @@ def evaluate_folder(
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(
         description="Run civic issue classifier on every image in a folder."
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -21,6 +22,12 @@ _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 _MAX_RETRY_AFTER_S = 30.0
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _PACKAGE_DIR.parent
+_SECRET_QUERY_RE = re.compile(r"([?&](?:key|api_key)=)[^&\s]+", re.IGNORECASE)
+
+
+def _redact_secrets(text: str) -> str:
+    """Strip any URL query API key from exception strings before logging or raising."""
+    return _SECRET_QUERY_RE.sub(r"\1[REDACTED]", text)
 
 
 class LLMError(Exception):
@@ -148,7 +155,8 @@ def _extract_retry_after(err: errors.APIError) -> float | None:
 def _is_rate_limit_error(err: errors.APIError) -> bool:
     """Detect HTTP 429 / RESOURCE_EXHAUSTED rate-limit errors."""
     status = (err.status or "").upper()
-    return err.code == 429 or "RESOURCE_EXHAUSTED" in status
+    msg = (err.message or str(err)).upper()
+    return err.code == 429 or "RESOURCE_EXHAUSTED" in status or "429" in msg
 
 
 def _is_timeout_exception(exc: BaseException) -> bool:
@@ -232,16 +240,15 @@ def _generate_json_contents(
         except errors.APIError as err:
             is_429 = _is_rate_limit_error(err)
             retryable = is_429 or (err.code in _RETRYABLE_STATUS_CODES)
+            safe_detail = _redact_secrets(str(err.message or err))
 
             if is_429:
                 last_error = LLMRateLimitError(
-                    f"Gemini rate limit exceeded (429 {err.status or ''}): "
-                    f"{err.message or err}"
+                    f"Gemini rate limit exceeded (429 {err.status or ''}): {safe_detail}"
                 )
             else:
                 last_error = LLMError(
-                    f"Gemini API error ({err.code} {err.status or ''}): "
-                    f"{err.message or err}"
+                    f"Gemini API error ({err.code} {err.status or ''}): {safe_detail}"
                 )
 
             if not retryable or attempt >= total_attempts - 1:
@@ -283,16 +290,17 @@ def _generate_json_contents(
             sleep_fn(delay)
 
         except Exception as exc:
+            safe_exc = _redact_secrets(str(exc))
             if _is_timeout_exception(exc):
                 last_error = LLMTimeoutError(
                     f"Gemini API responded slowly and timed out after {timeout_s:.1f}s "
-                    f"({total_attempts} attempt(s)): {exc}"
+                    f"({total_attempts} attempt(s)): {safe_exc}"
                 )
-            elif isinstance(exc, httpx.HTTPError):
-                last_error = LLMError(f"Network error calling Gemini: {exc}")
+            elif isinstance(exc, (httpx.HTTPError, ConnectionError, OSError)):
+                last_error = LLMError(f"Network error calling Gemini: {safe_exc}")
             else:
                 # Unknown programming/input error: fail loudly instead of retrying blindly.
-                raise LLMError(f"Unexpected error calling Gemini: {exc}") from exc
+                raise LLMError(f"Unexpected error calling Gemini: {safe_exc}") from exc
 
             if attempt >= total_attempts - 1:
                 raise last_error from exc
@@ -307,7 +315,7 @@ def _generate_json_contents(
                 "Transient error calling Gemini (attempt %d/%d): %s; retrying in %.2fs",
                 attempt + 1,
                 total_attempts,
-                exc,
+                safe_exc,
                 delay,
             )
             sleep_fn(delay)

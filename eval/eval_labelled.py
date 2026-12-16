@@ -309,6 +309,9 @@ def evaluate_labelled_folder(
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(
         description="Evaluate classify() against a labelled folder (labels.csv) and print a Markdown table."
     )

@@ -245,6 +245,44 @@ def test_llm_bad_json_retries_and_raises_response_error(monkeypatch: pytest.Monk
     assert sleeps == [0.5, 1.0]
 
 
+def test_llm_connection_error_retries_and_redacts_secret_query(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("LLM_MODEL", "gemini-test-model")
+    sleeps: list[float] = []
+    client = _FakeClient(
+        [
+            ConnectionError("socket reset for ?key=supersecret123"),
+            json.dumps({"ok": True}),
+        ]
+    )
+    assert (
+        generate_json_from_image(
+            b"img-bytes",
+            "image/jpeg",
+            "Inspect this",
+            max_retries=2,
+            base_delay_s=0.25,
+            client=client,
+            sleep_fn=sleeps.append,
+        )
+        == {"ok": True}
+    )
+    assert sleeps == [0.25]
+
+    exhausted = _FakeClient([ConnectionError("failed ?key=topsecret"), ConnectionError("failed ?key=topsecret")])
+    with pytest.raises(LLMError) as exc_info:
+        generate_json_from_image(
+            b"img-bytes",
+            "image/jpeg",
+            "Inspect this",
+            max_retries=1,
+            base_delay_s=0.1,
+            client=exhausted,
+            sleep_fn=lambda _d: None,
+        )
+    assert "topsecret" not in str(exc_info.value)
+    assert "[REDACTED]" in str(exc_info.value)
+
+
 def test_classify_enforces_danger_and_min_severity_4_for_danger_categories():
     img = _make_image_bytes("JPEG")
     for category in ("open_manhole", "live_wire"):
@@ -279,6 +317,9 @@ def test_classify_enforces_danger_and_min_severity_4_for_danger_categories():
         "Pole se chingari aur karant aa raha hai",
         "रस्त्यावर उघडे मॅनहोल आहे आणि विजेची तार तुटलेली आहे",
         "खांबावर ठिणगी पडत आहे",
+        "Manhole khula hai aur taar tuta hai",
+        "Drain cover missing and wire hanging over footpath",
+        "मॅनहोल उघडे आहे आणि तार तुटली आहे",
     ],
 )
 def test_danger_override_multilingual_keywords(hazard_note: str):
