@@ -1,8 +1,10 @@
 """FastAPI application entrypoint for Sahi-Shikayat civic issue triage."""
 
 import json
+import math
 import uuid
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -34,6 +36,7 @@ from backend.seed import load_seed_scenario, reset_and_seed
 
 UPLOADS_DIR = Path("uploads")
 SEED_DIR = Path("seed")
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -83,6 +86,8 @@ def _save_upload(upload: Optional[UploadFile], raw_bytes: bytes) -> str:
     """Persist uploaded bytes under uploads/ with a collision-safe filename."""
     if upload is None or not raw_bytes:
         return ""
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 15 MB limit.")
     suffix = Path(upload.filename or "photo.jpg").suffix or ".jpg"
     safe_suffix = "".join(ch for ch in suffix if ch.isalnum() or ch == ".")[:10] or ".jpg"
     filename = f"{uuid.uuid4().hex}{safe_suffix}"
@@ -115,6 +120,8 @@ async def transcribe_endpoint(audio: UploadFile = File(...)) -> dict:
     """Transcribe a webm/wav voice note in its exact spoken language via Gemini."""
     mime_type = _resolve_audio_mime(audio)
     audio_bytes = await audio.read()
+    if len(audio_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded audio exceeds 15 MB limit.")
     try:
         return transcribe_audio(audio_bytes, mime_type)
     except TranscriptionError as exc:
@@ -134,7 +141,7 @@ async def create_report(
     session: Session = Depends(get_session),
 ) -> dict:
     """Accept a citizen complaint (GPS + note + optional photo) and run the triage pipeline."""
-    if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+    if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
         raise HTTPException(status_code=422, detail="lat/lng coordinates are out of valid range")
     image_bytes = await photo.read() if photo is not None else b""
     photo_url = _save_upload(photo, image_bytes)
@@ -209,14 +216,20 @@ async def update_ticket(
         if maybe_file is not None and hasattr(maybe_file, "read"):
             after_photo = maybe_file  # type: ignore[assignment]
     else:
-        try:
-            data = await request.json()
-        except Exception:
+        raw_body = await request.body()
+        if raw_body.strip():
+            try:
+                data = json.loads(raw_body)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=400, detail="JSON body must be an object")
+        else:
             data = {}
 
     now = utcnow()
     if "status" in data and data["status"] is not None:
-        new_status = str(data["status"])
+        new_status = str(data["status"]).strip().lower()
         if new_status not in VALID_STATUSES:
             raise HTTPException(status_code=400, detail=f"Invalid status: {new_status}")
         ticket.status = new_status
@@ -238,6 +251,8 @@ async def update_ticket(
 
     if after_photo is not None:
         raw_bytes = await after_photo.read()
+        if after_photo.filename and not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded after_photo is empty")
         saved_url = _save_upload(after_photo, raw_bytes)
         if saved_url:
             ticket.after_photo_url = saved_url
@@ -272,7 +287,7 @@ def get_review_queue(session: Session = Depends(get_session)) -> list[dict]:
     now = utcnow()
     queued: list[Ticket] = []
     for t in tickets:
-        if t.status == "rejected":
+        if t.status in {"resolved", "rejected"}:
             continue
         if t.needs_review or t.status == "needs_review" or (t.id in flagged_ticket_ids):
             refresh_ticket_priority(t, now=now)
@@ -306,6 +321,7 @@ def review_ticket(
             ticket.severity = max(1, min(5, decision.severity))
         ticket.danger = ticket.danger or (ticket.category in DANGER_CATEGORIES)
         ticket.sla_hours = compute_sla_hours(ticket.severity, ticket.danger)
+        ticket.sla_deadline = ticket.created_at + timedelta(hours=ticket.sla_hours)
         ticket.status = "open"
         ticket.needs_review = False
         if decision.note:
@@ -335,7 +351,12 @@ def review_ticket(
         target.report_count += ticket.report_count
         target.danger = target.danger or ticket.danger
         target.severity = max(target.severity, ticket.severity)
-        target.sla_hours = compute_sla_hours(target.severity, target.danger)
+        new_sla_hours = compute_sla_hours(target.severity, target.danger)
+        if new_sla_hours < target.sla_hours:
+            target.sla_hours = new_sla_hours
+            target.sla_deadline = target.created_at + timedelta(hours=new_sla_hours)
+        if not target.primary_photo_url and ticket.primary_photo_url:
+            target.primary_photo_url = ticket.primary_photo_url
         target.updated_at = now
         refresh_ticket_priority(target, now=now)
         session.add(target)

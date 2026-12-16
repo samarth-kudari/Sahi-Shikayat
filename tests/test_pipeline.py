@@ -567,3 +567,148 @@ def test_seed_scenario_missing_and_image_hash_cache(client, tmp_path, monkeypatc
     assert body2["reports_processed"] == 27
     assert body2["cache_hits"] == 27
     assert classify_calls["count"] == 26
+
+
+def test_loopholes_validation_malformed_outputs_review_sla_and_nested_seed(
+    client, tmp_path, monkeypatch
+):
+    # 1. Invalid GPS coordinates (out of bounds and NaN) -> 422
+    assert client.post("/reports", data={"lat": "95.0", "lng": "77.5"}).status_code == 422
+    assert client.post("/reports", data={"lat": "nan", "lng": "77.5"}).status_code == 422
+
+    # 2. Oversized file -> 413
+    monkeypatch.setattr(main_module, "MAX_UPLOAD_BYTES", 10)
+    too_big = client.post(
+        "/reports",
+        data={"lat": "12.97", "lng": "77.59"},
+        files={"photo": ("big.jpg", b"0123456789abcdef", "image/jpeg")},
+    )
+    assert too_big.status_code == 413
+
+    # 3. Malformed classifier/dedupe return types never crash POST /reports with 500
+    monkeypatch.setattr(
+        pipeline_module,
+        "classify",
+        lambda _b, _n: {
+            "category": "pothole",
+            "severity": "not-an-int",
+            "confidence": None,
+            "reason": "Malformed test payload",
+        },
+    )
+    monkeypatch.setattr(
+        pipeline_module,
+        "find_duplicate",
+        lambda _new, _open: {
+            "decision": "merge",
+            "ticket_id": "bad-id",
+            "distance_m": float("nan"),
+            "similarity": float("inf"),
+            "reasons": ["Malformed id and float"],
+        },
+    )
+    safe_resp = client.post(
+        "/reports",
+        data={"lat": "12.97", "lng": "77.59", "note": "Pothole"},
+    )
+    assert safe_resp.status_code == 200
+    safe_body = safe_resp.json()
+    assert safe_body["ticket"]["needs_review"] is True
+    assert safe_body["report"]["dedupe_distance_m"] is None
+
+    # 4. PATCH rejects malformed JSON and empty after_photo; resolved tickets exit review queue
+    bad_json = client.patch(
+        f"/tickets/{safe_body['ticket']['id']}",
+        content="{bad-json",
+        headers={"Content-Type": "application/json"},
+    )
+    assert bad_json.status_code == 400
+
+    empty_photo = client.patch(
+        f"/tickets/{safe_body['ticket']['id']}",
+        data={"status": "resolved"},
+        files={"after_photo": ("empty.jpg", b"", "image/jpeg")},
+    )
+    assert empty_photo.status_code == 400
+
+    # Approve review ticket with severity 5 -> sla_deadline tightens from 168h to 24h
+    old_deadline = safe_body["ticket"]["sla_deadline"]
+    approved = client.post(
+        f"/review/{safe_body['ticket']['id']}",
+        json={"action": "approve", "severity": 5, "note": "Verified severe"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["ticket"]["sla_hours"] == 24
+    assert approved.json()["ticket"]["sla_deadline"] != old_deadline
+
+    # Resolving removes it from active /review-queue even if flagged earlier
+    client.patch(f"/tickets/{safe_body['ticket']['id']}", json={"status": "resolved"})
+    assert all(
+        t["id"] != safe_body["ticket"]["id"] for t in client.get("/review-queue").json()
+    )
+
+    # 5. P3 nested demo_scenarios.json format works end-to-end
+    seed_dir = tmp_path / "p3_seed"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    for name in (
+        "demo_underpass_angle1.jpg",
+        "demo_underpass_angle2.jpg",
+        "demo_pothole_street.jpg",
+        "demo_garbage_street.jpg",
+        "demo_open_manhole_300m.jpg",
+        "sample_pothole_no_exif.jpg",
+    ):
+        (seed_dir / name).write_bytes(name.encode("utf-8"))
+
+    nested_manifest = {
+        "scenarios": [
+            {
+                "id": "underpass_cluster",
+                "center": {"lat": 12.9716, "lng": 77.5946},
+                "photo_files": ["seed/demo_underpass_angle1.jpg", "seed/demo_underpass_angle2.jpg"],
+                "sample_notes": ["Flooded underpass"],
+            },
+            {
+                "id": "same_street_different_issues",
+                "reports": [
+                    {"lat": 12.9725, "lng": 77.5955, "photo_file": "seed/demo_pothole_street.jpg", "note_en": "Pothole"},
+                    {"lat": 12.9726, "lng": 77.5955, "photo_file": "seed/demo_garbage_street.jpg", "note_en": "Garbage"},
+                ],
+            },
+            {
+                "id": "open_manhole_300m",
+                "lat": 12.9743,
+                "lng": 77.5946,
+                "note_en": "Open manhole",
+                "photo_file": "seed/demo_open_manhole_300m.jpg",
+            },
+            {
+                "id": "reused_photo_different_location",
+                "first_location": {"lat": 12.9716, "lng": 77.5946},
+                "second_location": {"lat": 12.9765, "lng": 77.6012},
+                "photo_file": "seed/demo_underpass_angle1.jpg",
+            },
+            {
+                "id": "no_exif_soft_signal",
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "photo_file": "seed/sample_pothole_no_exif.jpg",
+            },
+        ]
+    }
+    (seed_dir / "demo_scenarios.json").write_text(json.dumps(nested_manifest), encoding="utf-8")
+    monkeypatch.setattr(main_module, "SEED_DIR", seed_dir)
+    monkeypatch.setattr(
+        seed_module,
+        "classify",
+        lambda _b, n: {
+            "category": "open_manhole" if "manhole" in n.lower() else "waterlogging",
+            "severity": 5 if "manhole" in n.lower() else 4,
+            "danger": "manhole" in n.lower(),
+            "confidence": 0.9,
+            "reason": "Test classify",
+        },
+    )
+    nested_resp = client.post("/seed/scenario")
+    assert nested_resp.status_code == 200
+    assert nested_resp.json()["reports_processed"] == 30

@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -364,6 +365,34 @@ def extract_exif_metadata(image_bytes: bytes) -> dict:
     return result
 
 
+def _safe_int(value, default: int, low: int, high: int) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, parsed))
+
+
+def _safe_float(value, default: float, low: float, high: float) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(parsed):
+        return default
+    return max(low, min(high, parsed))
+
+
+def _optional_finite_float(value) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
 def _build_title(category: str, note_en: str) -> str:
     label = category.replace("_", " ").title()
     snippet = (note_en or "").strip()
@@ -447,7 +476,7 @@ def process_report(
         )
 
     flags = normalize_flags(photo_result.get("flags"))
-    photo_score = max(0, min(100, int(photo_result.get("score", 100))))
+    photo_score = _safe_int(photo_result.get("score"), default=100, low=0, high=100)
     merged_exif = _merge_exif(extracted_exif, photo_result.get("exif") or {})
     photo_hash = str(photo_result.get("phash") or "")
     for flag in flags:
@@ -469,12 +498,23 @@ def process_report(
         }
         decision_reasons.append(cls_result["reason"])
 
+    if not isinstance(cls_result, dict):
+        pipeline_needs_review = True
+        cls_result = {
+            "category": "unclear",
+            "severity": 1,
+            "danger": False,
+            "confidence": 0.0,
+            "reason": "Classifier returned invalid payload; routed to officer review.",
+        }
+        decision_reasons.append(cls_result["reason"])
+
     category = str(cls_result.get("category", "unclear")).lower()
     if category not in CATEGORIES:
         category = "unclear"
-    severity = max(1, min(5, int(cls_result.get("severity", 1))))
+    severity = _safe_int(cls_result.get("severity"), default=1, low=1, high=5)
     danger = bool(cls_result.get("danger", False)) or (category in DANGER_CATEGORIES)
-    confidence = max(0.0, min(1.0, float(cls_result.get("confidence", 0.0))))
+    confidence = _safe_float(cls_result.get("confidence"), default=0.0, low=0.0, high=1.0)
     ai_reason = str(cls_result.get("reason", ""))
     if cls_result.get("note_en"):
         effective_note_en = str(cls_result["note_en"]).strip()
@@ -527,12 +567,21 @@ def process_report(
             "reasons": [f"Duplicate check failed ({exc}); routed to officer review."],
         }
 
+    if not isinstance(dedupe_result, dict):
+        dedupe_result = {
+            "decision": "review",
+            "ticket_id": None,
+            "distance_m": None,
+            "similarity": 0.0,
+            "reasons": ["Duplicate check returned invalid payload; routed to officer review."],
+        }
+
     decision = str(dedupe_result.get("decision", "new")).lower()
     if decision not in {"merge", "new", "review"}:
         decision = "review"
     matched_ticket_id = dedupe_result.get("ticket_id")
-    distance_m = dedupe_result.get("distance_m")
-    similarity = dedupe_result.get("similarity")
+    distance_m = _optional_finite_float(dedupe_result.get("distance_m"))
+    similarity = _optional_finite_float(dedupe_result.get("similarity"))
     dedupe_reasons = [str(r) for r in (dedupe_result.get("reasons") or [])]
 
     # 5. Create or merge Ticket; borderline cases set needs_review=True, never silent.
@@ -542,12 +591,22 @@ def process_report(
             decision = "review"
             dedupe_reasons.append("Merge requested without ticket_id; routed to officer review.")
         else:
-            ticket = session.get(Ticket, int(matched_ticket_id))
-            if ticket is None:
+            try:
+                parsed_ticket_id = int(matched_ticket_id)
+            except (TypeError, ValueError):
+                parsed_ticket_id = None
+            if parsed_ticket_id is None:
                 decision = "review"
                 dedupe_reasons.append(
-                    f"Matched ticket #{matched_ticket_id} not found; routed to officer review."
+                    f"Invalid matched ticket_id ({matched_ticket_id!r}); routed to officer review."
                 )
+            else:
+                ticket = session.get(Ticket, parsed_ticket_id)
+                if ticket is None:
+                    decision = "review"
+                    dedupe_reasons.append(
+                        f"Matched ticket #{parsed_ticket_id} not found; routed to officer review."
+                    )
 
     if ticket is not None and decision == "merge":
         ticket.report_count += 1
