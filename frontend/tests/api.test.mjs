@@ -13,6 +13,7 @@ import {
   transcribeAudio,
 } from "../src/shared/api.js";
 import { formatTemplate, getText } from "../src/shared/i18n/index.js";
+import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
 import { isCitizenRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
 import { computeSlaDisplay } from "../src/shared/useSlaCountdown.js";
 
@@ -116,4 +117,63 @@ test("API client handles 429 rate limits, citizen submissions, and X-Officer-Key
     fetchImpl: async () => new Response(JSON.stringify([{ id: 9 }]), { status: 200 }),
   });
   assert.equal(list.length, 1);
+});
+
+test("extractCitizenResultFields reads backend decision, reasons, flags, and missing values", () => {
+  const sample = extractCitizenResultFields({
+    ticket: { id: 12, category: "open_manhole", severity: 5, danger: true, report_count: 3, sla_hours: 4 },
+    report: {
+      dedupe_decision: "merge",
+      fake_flags: [{ code: "NO_EXIF", reason: "No camera EXIF metadata found." }],
+    },
+    dedupe: { decision: "merge" },
+    decision_reasons: ["Merged into ticket #12 (14.2 m, similarity 0.91)."],
+  });
+  assert.equal(sample.decision, "merge");
+  assert.equal(sample.category, "open_manhole");
+  assert.equal(sample.severity, 5);
+  assert.equal(sample.danger, true);
+  assert.equal(sample.reportCount, 3);
+  assert.equal(sample.slaHours, 4);
+  assert.equal(sample.decisionReasons.length, 1);
+  assert.equal(sample.fakeFlags[0].code, "NO_EXIF");
+
+  const empty = extractCitizenResultFields({});
+  assert.equal(empty.category, null);
+  assert.equal(empty.severity, null);
+  assert.deepEqual(empty.decisionReasons, []);
+});
+
+test("API client maps network offline and AbortError timeout to expected C8 codes/messages", async () => {
+  await assert.rejects(
+    () =>
+      submitReport({
+        photoFile: new Blob(["img"], { type: "image/jpeg" }),
+        lat: 12.97,
+        lng: 77.59,
+        note: "Test",
+        baseUrl: "http://localhost:8000",
+        fetchImpl: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }),
+    (err) => err instanceof ApiError && err.code === "OFFLINE"
+  );
+
+  await assert.rejects(
+    () =>
+      submitReport({
+        photoFile: new Blob(["img"], { type: "image/jpeg" }),
+        lat: 12.97,
+        lng: 77.59,
+        note: "Test",
+        baseUrl: "http://localhost:8000",
+        fetchImpl: async () => {
+          const e = new Error("Aborted");
+          e.name = "AbortError";
+          throw e;
+        },
+      }),
+    (err) => err instanceof ApiError && err.code === "TIMEOUT" && err.message === "Try again in a minute"
+  );
 });
