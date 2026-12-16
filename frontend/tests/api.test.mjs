@@ -12,16 +12,32 @@ test("getApiBaseUrl strips trailing slashes", () => {
   assert.equal(getApiBaseUrl("https://api.example.com///"), "https://api.example.com");
 });
 
-test("normalizeReportResult handles standard ticket payload and danger flag", () => {
+test("normalizeReportResult handles nested P1 pipeline payload and flag objects", () => {
   const normalized = normalizeReportResult({
-    ticket_id: 42,
-    category: "open_manhole",
-    severity: 5,
-    danger: true,
-    report_count: 3,
-    decision: "merge",
-    reasons: ["Within 12m of ticket #42", "Same category open_manhole"],
-    flags: ["NO_EXIF"],
+    ticket: {
+      id: 42,
+      category: "open_manhole",
+      severity: 5,
+      danger: true,
+      report_count: 3,
+      sla_hours: 4,
+      ai_reason: "Exposed manhole in carriageway",
+    },
+    photo_check: {
+      score: 65,
+      flags: [{ code: "NO_EXIF", reason: "Image has no EXIF metadata." }],
+    },
+    classification: {
+      category: "open_manhole",
+      severity: 5,
+      danger: true,
+      reason: "Exposed manhole in carriageway",
+    },
+    dedupe: {
+      decision: "merge",
+      ticket_id: 42,
+      reasons: ["Within 12m of ticket #42", "Same category open_manhole"],
+    },
   });
 
   assert.equal(normalized.ticketId, 42);
@@ -30,11 +46,17 @@ test("normalizeReportResult handles standard ticket payload and danger flag", ()
   assert.equal(normalized.danger, true);
   assert.equal(normalized.reportCount, 3);
   assert.equal(normalized.decision, "merge");
+  assert.equal(normalized.slaHours, 4);
+  assert.equal(normalized.photoScore, 65);
+  assert.deepEqual(normalized.flags, [
+    { code: "NO_EXIF", reason: "Image has no EXIF metadata." },
+  ]);
   assert.deepEqual(normalized.reasons, [
     "Within 12m of ticket #42",
     "Same category open_manhole",
+    "Exposed manhole in carriageway",
+    "NO_EXIF: Image has no EXIF metadata.",
   ]);
-  assert.deepEqual(normalized.flags, ["NO_EXIF"]);
 });
 
 test("submitReport sends multipart form data and parses result", async () => {

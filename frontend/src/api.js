@@ -130,23 +130,38 @@ export async function transcribeAudio({
 
 /**
  * Normalize POST /reports response into the fields required by the ResultCard.
- * Supports both flat and nested field names until SPEC.md is finalized by P1.
+ * Supports both P1's nested pipeline response ({ ticket, report, photo_check, classification, dedupe })
+ * and flat payloads.
  */
 export function normalizeReportResult(data) {
   if (!data || typeof data !== "object") {
     throw new ApiError("Invalid response received from server.", 500, "BAD_RESPONSE");
   }
 
-  const category = String(data.category ?? "unclear");
+  const ticket = data.ticket && typeof data.ticket === "object" ? data.ticket : {};
+  const classification =
+    data.classification && typeof data.classification === "object" ? data.classification : {};
+  const dedupe = data.dedupe && typeof data.dedupe === "object" ? data.dedupe : {};
+  const photoCheck =
+    data.photo_check && typeof data.photo_check === "object" ? data.photo_check : {};
+
+  const category = String(
+    ticket.category ?? classification.category ?? data.category ?? "unclear"
+  );
+  const rawDanger = ticket.danger ?? classification.danger ?? data.danger;
   const danger =
-    typeof data.danger === "boolean"
-      ? data.danger
+    typeof rawDanger === "boolean"
+      ? rawDanger
       : category === "open_manhole" || category === "live_wire";
 
   const rawReasons = [];
   const candidates = [
+    dedupe.reasons,
     data.reasons,
     data.decision_reasons,
+    classification.reason,
+    ticket.ai_reason,
+    ticket.review_reason,
     data.reason,
     data.classification_reason,
     data.dedupe_reasons,
@@ -161,27 +176,47 @@ export function normalizeReportResult(data) {
     }
   }
 
+  // Normalize photo_check.flags entries into { code, reason } objects.
+  const rawFlags = Array.isArray(photoCheck.flags)
+    ? photoCheck.flags
+    : Array.isArray(data.flags)
+      ? data.flags
+      : [];
+  const flags = rawFlags
+    .map((flag) => {
+      if (typeof flag === "string") return { code: flag, reason: "" };
+      if (flag && typeof flag === "object") {
+        return {
+          code: String(flag.code ?? "FLAG"),
+          reason: String(flag.reason ?? ""),
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+
+  for (const flag of flags) {
+    if (flag.reason) rawReasons.push(`${flag.code}: ${flag.reason}`);
+  }
+
   // Deduplicate reasons while preserving order.
   const reasons = [...new Set(rawReasons)];
 
+  const rawSeverity = ticket.severity ?? classification.severity ?? data.severity;
+  const rawReportCount = ticket.report_count ?? data.report_count;
+  const rawScore = photoCheck.score ?? data.photo_score ?? data.score;
+
   return {
-    ticketId: data.ticket_id ?? data.id ?? "N/A",
+    ticketId: ticket.id ?? data.ticket_id ?? data.id ?? "N/A",
     category,
-    severity: Number.isFinite(Number(data.severity)) ? Number(data.severity) : null,
+    severity: Number.isFinite(Number(rawSeverity)) ? Number(rawSeverity) : null,
     danger,
-    reportCount: Number.isFinite(Number(data.report_count))
-      ? Number(data.report_count)
-      : 1,
-    decision: data.decision ?? null,
+    reportCount: Number.isFinite(Number(rawReportCount)) ? Number(rawReportCount) : 1,
+    decision: dedupe.decision ?? data.decision ?? null,
     reasons,
-    flags: Array.isArray(data.flags) ? data.flags : [],
-    photoScore:
-      typeof data.photo_score === "number"
-        ? data.photo_score
-        : typeof data.score === "number"
-          ? data.score
-          : null,
-    slaHours: data.sla_hours ?? null,
+    flags,
+    photoScore: typeof rawScore === "number" ? rawScore : null,
+    slaHours: ticket.sla_hours ?? data.sla_hours ?? null,
   };
 }
 

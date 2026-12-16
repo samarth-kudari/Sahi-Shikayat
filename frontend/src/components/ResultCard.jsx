@@ -74,11 +74,15 @@ export default function ResultCard({ result, onReportAnother }) {
         <div className="flags-box">
           <p className="section-label">Photo Check Signals</p>
           <div className="badge-row">
-            {result.flags.map((flag) => (
-              <span key={flag} className="badge badge-warn">
-                {flag}
-              </span>
-            ))}
+            {result.flags.map((flag, idx) => {
+              const code = typeof flag === "string" ? flag : flag.code;
+              const title = typeof flag === "object" ? flag.reason : "";
+              return (
+                <span key={`${code}-${idx}`} className="badge badge-warn" title={title}>
+                  {code}
+                </span>
+              );
+            })}
           </div>
         </div>
       )}
