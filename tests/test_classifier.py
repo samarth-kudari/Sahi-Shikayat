@@ -24,6 +24,7 @@ from backend.classifier import (  # noqa: E402
     get_classification_cache_size,
     prepare_note,
 )
+from backend import llm as llm_module  # noqa: E402
 from backend.llm import (  # noqa: E402
     LLMConfigError,
     LLMError,
@@ -86,6 +87,7 @@ def _api_error(code: int, status: str, message: str, headers: dict | None = None
 
 def test_llm_requires_env_vars(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(llm_module, "_candidate_env_paths", lambda: [tmp_path / ".env"])
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("LLM_MODEL", raising=False)
 
@@ -93,6 +95,22 @@ def test_llm_requires_env_vars(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         generate_json_from_image(b"abc", "image/jpeg", "classify")
     assert "LLM_API_KEY" in str(exc_info.value)
     assert "LLM_MODEL" in str(exc_info.value)
+
+
+def test_llm_reads_backend_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    env_file = tmp_path / "backend" / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(
+        "LLM_API_KEY=dummy-test-value\nLLM_MODEL=dummy-model-name\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(llm_module, "_candidate_env_paths", lambda: [env_file])
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    api_key, model = llm_module.load_llm_config()
+    assert api_key == "dummy-test-value"
+    assert model == "dummy-model-name"
 
 
 def test_llm_happy_path_parses_json_and_fences(monkeypatch: pytest.MonkeyPatch):

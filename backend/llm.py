@@ -10,19 +10,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 import httpx
+from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
-
-try:
-    from dotenv import load_dotenv
-except ImportError:  # Fallback if python-dotenv is absent in a minimal environment.
-    load_dotenv = None
 
 logger = logging.getLogger(__name__)
 
 # Status codes safe to retry transiently (rate limits + gateway/server hiccups).
 _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 _MAX_RETRY_AFTER_S = 30.0
+_PACKAGE_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _PACKAGE_DIR.parent
 
 
 class LLMError(Exception):
@@ -45,22 +43,28 @@ class LLMResponseError(LLMError):
     """Raised when Gemini returns empty or invalid JSON."""
 
 
-def _load_env_file() -> None:
-    """Load environment variables from .env without overriding already-set env vars."""
-    env_path = Path(".env")
-    if load_dotenv is not None:
-        # load_dotenv defaults to override=False so shell/CI env vars win over .env.
-        load_dotenv(dotenv_path=env_path if env_path.exists() else None)
-        return
+def _candidate_env_paths() -> list[Path]:
+    """Search cwd and backend/.env / repo .env without duplicates."""
+    candidates = [
+        Path.cwd() / ".env",
+        Path.cwd() / "backend" / ".env",
+        _PACKAGE_DIR / ".env",
+        _REPO_ROOT / ".env",
+    ]
+    unique: list[Path] = []
+    for path in candidates:
+        resolved = path.resolve()
+        if resolved not in unique:
+            unique.append(resolved)
+    return unique
 
-    if not env_path.exists():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+def _load_env_file() -> None:
+    """Load LLM env vars via python-dotenv without overriding shell env vars or logging secrets."""
+    for env_path in _candidate_env_paths():
+        if env_path.is_file():
+            # override=False preserves process env vars and fills missing keys from backend/.env.
+            load_dotenv(dotenv_path=env_path, override=False)
 
 
 def load_llm_config() -> tuple[str, str]:

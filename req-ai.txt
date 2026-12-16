@@ -1,7 +1,4 @@
-# P2 AI Classification dependencies (from approved hackathon stack)
+# P2 AI Classification dependencies (approved hackathon stack + python-dotenv)
 google-genai>=1.0.0
 pillow>=10.0.0
-# Optional convenience (already handled via built-in .env fallback in llm.py):
-# python-dotenv>=1.0.0
-# Test runner (used by tests/test_classifier.py):
-# pytest>=8.0.0
+python-dotenv>=1.0.0
