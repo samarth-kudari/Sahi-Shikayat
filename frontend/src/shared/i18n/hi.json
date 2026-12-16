@@ -123,12 +123,15 @@
     "emptyResolved": "अभी तक कोई टिकट सुलझाया नहीं गया है।",
     "resolvePrompt": "टिकट #{id} को सुलझाने के लिए मरम्मत के बाद की फ़ोटो अपलोड करें:",
     "afterPhotoLabel": "मरम्मत के बाद की फ़ोटो",
+    "resolutionNoteLabel": "समाधान टिप्पणी (वैकल्पिक)",
+    "resolutionNotePlaceholder": "क्या मरम्मत की गई?",
     "confirmResolve": "अपलोड करें और सुलझाएं",
     "cancel": "रद्द करें",
     "proofNeedsReview": "मरम्मत प्रमाण जांच के कारण टिकट समीक्षा में भेजा गया:",
     "btnMerge": "मर्ज करें",
     "btnSplit": "अलग करें",
     "btnReject": "अस्वीकार करें",
-    "mergeTargetPrompt": "मर्ज करने के लिए लक्ष्य टिकट ID चुनें:"
+    "mergeTargetPrompt": "मर्ज करने के लिए लक्ष्य टिकट चुनें:",
+    "noMergeTarget": "मर्ज करने के लिए कोई खुला टिकट उपलब्ध नहीं है।"
   }
 }

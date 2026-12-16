@@ -123,12 +123,15 @@
     "emptyResolved": "No resolved tickets yet.",
     "resolvePrompt": "Upload an after-photo to mark ticket #{id} as resolved:",
     "afterPhotoLabel": "After-repair photo",
+    "resolutionNoteLabel": "Resolution note (optional)",
+    "resolutionNotePlaceholder": "What was fixed?",
     "confirmResolve": "Upload & Resolve",
     "cancel": "Cancel",
     "proofNeedsReview": "Proof-of-fix flagged for review instead of closing:",
     "btnMerge": "Merge",
     "btnSplit": "Split",
     "btnReject": "Reject",
-    "mergeTargetPrompt": "Select target ticket ID to merge into:"
+    "mergeTargetPrompt": "Target ticket to merge into:",
+    "noMergeTarget": "No open target ticket available to merge into."
   }
 }

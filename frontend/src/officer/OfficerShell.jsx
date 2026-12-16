@@ -5,6 +5,9 @@ import { useVisibilityPolling } from "../shared/useVisibilityPolling";
 import { sortPriorityQueue } from "./officerUtils";
 import PinGate from "./PinGate";
 import PriorityQueuePage from "./PriorityQueuePage";
+import ResolveModal from "./ResolveModal";
+import ResolvedPage from "./ResolvedPage";
+import ReviewQueuePage from "./ReviewQueuePage";
 
 const SESSION_UNLOCK_KEY = "sahi_officer_unlocked";
 
@@ -29,6 +32,7 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
   const [reviewQueue, setReviewQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [resolvingTicket, setResolvingTicket] = useState(null);
 
   const loadOfficerData = useCallback(
     async ({ initial = false } = {}) => {
@@ -132,21 +136,16 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
 
       <main className="officer-content">
         {route === "/officer/review" ? (
-          <section className="card">
-            <h2 style={{ margin: "0 0 8px", fontSize: "1.15rem" }}>
-              {formatTemplate(to.navReview, { n: reviewQueue.length })}
-            </h2>
-            <p className="muted" style={{ margin: 0 }}>
-              Review actions (Merge / Split / Reject) and fake-photo flag chips (O6) will be built in Step 5.
-            </p>
-          </section>
+          <ReviewQueuePage
+            reviewQueue={reviewQueue}
+            allTickets={tickets}
+            loading={loading}
+            error={error}
+            lang={lang}
+            onReload={() => loadOfficerData({ initial: false })}
+          />
         ) : route === "/officer/resolved" ? (
-          <section className="card">
-            <h2 style={{ margin: "0 0 8px", fontSize: "1.15rem" }}>{to.navResolved}</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              Resolved history &amp; before/after slider (O5) will be built in Step 5.
-            </p>
-          </section>
+          <ResolvedPage tickets={tickets} loading={loading} lang={lang} />
         ) : (
           <PriorityQueuePage
             tickets={tickets}
@@ -154,6 +153,16 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
             error={error}
             lang={lang}
             onReload={() => loadOfficerData({ initial: false })}
+            onResolveRequest={(tk) => setResolvingTicket(tk)}
+          />
+        )}
+
+        {resolvingTicket && (
+          <ResolveModal
+            ticket={resolvingTicket}
+            lang={lang}
+            onClose={() => setResolvingTicket(null)}
+            onResolved={() => loadOfficerData({ initial: false })}
           />
         )}
       </main>

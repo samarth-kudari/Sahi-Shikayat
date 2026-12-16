@@ -15,7 +15,15 @@ import {
 import { formatTemplate, getText } from "../src/shared/i18n/index.js";
 import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
 import { extractDrawerReasons, getMarkerVisual } from "../src/citizen/mapUtils.js";
-import { getDisplayPriorityScore, sortPriorityQueue, verifyOfficerPin } from "../src/officer/officerUtils.js";
+import {
+  extractReviewFlags,
+  extractReviewReasons,
+  getDisplayPriorityScore,
+  guessMergeCandidateId,
+  isProofNeedsReview,
+  sortPriorityQueue,
+  verifyOfficerPin,
+} from "../src/officer/officerUtils.js";
 import { isCitizenRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
 import { computeSlaDisplay } from "../src/shared/useSlaCountdown.js";
 
@@ -221,4 +229,37 @@ test("verifyOfficerPin and sortPriorityQueue pin danger on top and exclude resol
   );
   assert.equal(getDisplayPriorityScore({}), null);
   assert.equal(getDisplayPriorityScore({ priority_score: 1504.6 }), 1505);
+});
+
+test("O5/O6 helpers detect proof needs_review, deduplicate flags, and match candidate ticket ID", () => {
+  assert.equal(isProofNeedsReview({ status: "needs_review", needs_review: true }), true);
+  assert.equal(isProofNeedsReview({ status: "resolved", needs_review: false }), false);
+
+  const reviewTicket = {
+    id: 9,
+    review_reason: "Possible duplicate of ticket #4. 31 m apart, similarity 0.62",
+    reports: [
+      {
+        dedupe_reasons: ["31 m apart, same category, similarity 0.62"],
+        fake_flags: [
+          { code: "NO_EXIF", reason: "No camera EXIF found." },
+          { code: "PHOTO_REUSED", reason: "Matches earlier report." },
+        ],
+      },
+      {
+        fake_flags: [{ code: "NO_EXIF", reason: "No camera EXIF found." }],
+      },
+    ],
+  };
+
+  assert.equal(extractReviewReasons(reviewTicket).length, 2);
+  assert.equal(extractReviewFlags(reviewTicket).length, 2);
+  assert.equal(
+    guessMergeCandidateId(reviewTicket, [
+      { id: 2, status: "open" },
+      { id: 4, status: "open" },
+      { id: 9, status: "needs_review" },
+    ]),
+    4
+  );
 });
