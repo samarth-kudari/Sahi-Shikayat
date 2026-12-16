@@ -444,3 +444,16 @@ def test_get_llm_config_validates_missing_env_vars(monkeypatch):
     api_key, model_name, _, _ = dedupe._get_llm_config()
     assert api_key == "dummy-test-key"
     assert model_name == "gemini-2.5-flash"
+
+
+def test_seed_scenario_manifest_compatible_with_p1_loader():
+    raw = json.loads(Path("seed/scenario.json").read_text(encoding="utf-8"))
+    reports = raw["reports"]
+    assert len(reports) == 27
+    for idx, entry in enumerate(reports):
+        assert isinstance(entry["lat"], float), f"entry {idx} lat"
+        assert isinstance(entry["lng"], float), f"entry {idx} lng"
+        assert entry.get("note_en")
+        photo_path = Path("seed") / entry["photo"]
+        assert photo_path.is_file()
+        assert photo_path.stat().st_size < 300 * 1024

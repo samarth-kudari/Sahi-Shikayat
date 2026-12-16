@@ -1,0 +1,274 @@
+{
+  "reports": [
+    {
+      "lat": 12.9716,
+      "lng": 77.5946,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971657,
+      "lng": 77.594813,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97175,
+      "lng": 77.59486,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971699,
+      "lng": 77.594699,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971791,
+      "lng": 77.59471,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97189,
+      "lng": 77.594678,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97174,
+      "lng": 77.5946,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971813,
+      "lng": 77.594543,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97186,
+      "lng": 77.59445,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971699,
+      "lng": 77.594501,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97171,
+      "lng": 77.594409,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971678,
+      "lng": 77.59431,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.9716,
+      "lng": 77.59446,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971543,
+      "lng": 77.594387,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97145,
+      "lng": 77.59434,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971501,
+      "lng": 77.594501,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971409,
+      "lng": 77.59449,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97131,
+      "lng": 77.594522,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97146,
+      "lng": 77.5946,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971387,
+      "lng": 77.594657,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97134,
+      "lng": 77.59475,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971501,
+      "lng": 77.594699,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.97149,
+      "lng": 77.594791,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Underpass near the metro station is flooded with water",
+      "note_en": "Underpass near the metro station is flooded with water",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.971522,
+      "lng": 77.59489,
+      "photo": "demo_underpass_angle2.jpg",
+      "note": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "note_en": "Heavy waterlogging inside the metro underpass blocking traffic",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.9716,
+      "lng": 77.59474,
+      "photo": "demo_underpass_angle1.jpg",
+      "note": "Flooded underpass near Majestic metro station",
+      "note_en": "Flooded underpass near Majestic metro station",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "Majestic Metro Underpass"
+    },
+    {
+      "lat": 12.9725,
+      "lng": 77.5955,
+      "photo": "demo_pothole_street.jpg",
+      "note": "Deep pothole on MG Road left lane",
+      "note_en": "Deep pothole on MG Road left lane",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "MG Road"
+    },
+    {
+      "lat": 12.9743,
+      "lng": 77.5946,
+      "photo": "demo_open_manhole_300m.jpg",
+      "note": "Uncovered open manhole in middle of lane",
+      "note_en": "Uncovered open manhole in middle of lane",
+      "language": "en",
+      "ward": "Ward 112",
+      "address_hint": "5th Cross Junction"
+    }
+  ]
+}
