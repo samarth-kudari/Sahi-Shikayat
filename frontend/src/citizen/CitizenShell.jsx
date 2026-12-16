@@ -50,7 +50,7 @@ export default function CitizenShell({ route, navigate, lang, onLangChange }) {
       <main className="citizen-main">
         {isMap ? (
           <Suspense fallback={<div className="skeleton-block" aria-label={t.common.loading} />}>
-            <PublicMapPage lang={lang} />
+            <PublicMapPage lang={lang} onOpenReport={() => navigate("/")} />
           </Suspense>
         ) : (
           <ReportPage lang={lang} onOpenMap={() => navigate("/map")} />

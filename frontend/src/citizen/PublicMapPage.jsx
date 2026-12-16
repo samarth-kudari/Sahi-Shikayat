@@ -13,7 +13,7 @@ const DEFAULT_CENTER = [12.9716, 77.5946];
  * report_count badge, pulsing red halo on danger markers, 15s visibility polling,
  * and a read-only TicketDrawer on tap.
  */
-export default function PublicMapPage({ lang = "en" }) {
+export default function PublicMapPage({ lang = "en", onOpenReport }) {
   const t = getText(lang);
   const tc = t.citizen;
 
@@ -163,9 +163,30 @@ export default function PublicMapPage({ lang = "en" }) {
         />
 
         {!loading && tickets.length === 0 && !error && (
-          <p className="muted" style={{ margin: "10px 0 0" }}>
-            {tc.emptyMap}
-          </p>
+          <div className="map-empty-showcase">
+            <img
+              src="/images/civic-resolved-road.jpg"
+              alt={tc.resolvedShowcaseAlt}
+              width={960}
+              height={720}
+              loading="lazy"
+              decoding="async"
+              className="map-empty-img"
+            />
+            <div className="map-empty-body">
+              <p className="map-empty-title">{tc.emptyMap}</p>
+              <p className="muted" style={{ margin: "0 0 10px", fontSize: "0.86rem" }}>
+                {tc.emptyMapHint}
+              </p>
+              <button
+                type="button"
+                className="btn btn-teal"
+                onClick={() => (onOpenReport ? onOpenReport() : (window.location.href = "/"))}
+              >
+                {tc.openReportCta}
+              </button>
+            </div>
+          </div>
         )}
       </section>
 

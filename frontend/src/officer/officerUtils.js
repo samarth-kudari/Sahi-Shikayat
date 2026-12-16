@@ -104,3 +104,53 @@ export function computeDemoCounts(seedResponse, tickets) {
   }, 0);
   return { reports, tickets: list.length };
 }
+
+export function isTicketBreached(ticket, nowMs = Date.now()) {
+  if (!ticket || ticket.status === "resolved" || ticket.status === "rejected") {
+    return false;
+  }
+  if (ticket.sla_breached === true) return true;
+  const deadlineMs = Date.parse(ticket.sla_due || ticket.sla_deadline || "");
+  return Number.isFinite(deadlineMs) && deadlineMs <= nowMs;
+}
+
+export function computeOfficerKpis(tickets, reviewQueue, nowMs = Date.now()) {
+  const active = sortPriorityQueue(tickets);
+  const dangerCount = active.filter((t) => Boolean(t.danger)).length;
+  const breachedCount = active.filter((t) => isTicketBreached(t, nowMs)).length;
+  const resolvedCount = (Array.isArray(tickets) ? tickets : []).filter(
+    (t) => t && t.status === "resolved"
+  ).length;
+  const reviewCount = Array.isArray(reviewQueue) ? reviewQueue.length : 0;
+  return {
+    activeCount: active.length,
+    dangerCount,
+    breachedCount,
+    reviewCount,
+    resolvedCount,
+  };
+}
+
+export function filterPriorityQueue(
+  queue,
+  { query = "", filterMode = "all", nowMs = Date.now() } = {}
+) {
+  const list = Array.isArray(queue) ? queue : [];
+  const q = String(query || "").trim().toLowerCase();
+  return list.filter((tk) => {
+    if (!tk) return false;
+    if (filterMode === "danger" && !tk.danger) return false;
+    if (filterMode === "breached" && !isTicketBreached(tk, nowMs)) return false;
+    if (!q) return true;
+    const hay = [
+      `#${tk.id}`,
+      String(tk.id ?? ""),
+      tk.category || "",
+      tk.status || "",
+      tk.title || "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}

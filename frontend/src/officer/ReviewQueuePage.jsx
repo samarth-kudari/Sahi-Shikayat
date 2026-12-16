@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ApiError, resolveAssetUrl, submitReviewDecision } from "../shared/api";
 import { DangerChip, FakeFlagChip, SeverityMeter, StatusChip } from "../shared/Chips";
+import { RefreshIcon } from "../shared/icons";
 import { formatTemplate, getText } from "../shared/i18n/index.js";
 import {
   extractReviewFlags,
@@ -78,7 +79,8 @@ export default function ReviewQueuePage({
           {formatTemplate(to.navReview, { n: reviewQueue.length })}
         </h2>
         <button type="button" className="btn btn-outline" onClick={onReload} disabled={loading}>
-          {t.common.retry}
+          <RefreshIcon size={16} />
+          <span>{t.common.refresh}</span>
         </button>
       </div>
 

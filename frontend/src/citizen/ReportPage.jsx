@@ -276,8 +276,32 @@ export default function ReportPage({ lang = "en", onOpenMap }) {
   }
 
   return (
-    <form className="card citizen-form" onSubmit={handleSubmit} noValidate>
-      <h2 className="citizen-heading">{tc.reportHeading}</h2>
+    <div className="citizen-report-stack">
+      <section className="citizen-hero-card" aria-label={tc.heroTitle}>
+        <img
+          src="/images/hero-civic-street.jpg"
+          alt={tc.heroPhotoAlt}
+          width={960}
+          height={540}
+          fetchPriority="high"
+          decoding="async"
+          className="citizen-hero-img"
+        />
+        <div className="citizen-hero-overlay">
+          <span className="citizen-hero-eyebrow">{tc.heroEyebrow}</span>
+          <h2 className="citizen-hero-title">{tc.heroTitle}</h2>
+          <p className="citizen-hero-sub">{tc.heroSub}</p>
+        </div>
+      </section>
+
+      <div className="step-progress-strip" aria-label={tc.reportHeading}>
+        <span className={`step-pill ${photoFile ? "is-done" : "is-active"}`}>{tc.stepPhoto}</span>
+        <span className={`step-pill ${gpsStatus === "locked" ? "is-done" : ""}`}>{tc.stepGps}</span>
+        <span className={`step-pill ${note.trim() ? "is-done" : ""}`}>{tc.stepNote}</span>
+      </div>
+
+      <form className="card citizen-form" onSubmit={handleSubmit} noValidate>
+        <h2 className="citizen-heading">{tc.reportHeading}</h2>
 
       {/* C1: Photo capture / file upload */}
       <fieldset className="form-fieldset">
@@ -409,6 +433,17 @@ export default function ReportPage({ lang = "en", onOpenMap }) {
           </button>
         </div>
 
+        {recording && (
+          <div className="voice-wave-pill" role="status" aria-live="polite">
+            <span className="voice-wave-bars" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>{tc.recordingLive}</span>
+          </div>
+        )}
         {transcribing && (
           <p className="muted" role="status" style={{ margin: "0 0 6px" }}>
             {tc.transcribing}
@@ -466,5 +501,6 @@ export default function ReportPage({ lang = "en", onOpenMap }) {
         </button>
       )}
     </form>
+    </div>
   );
 }

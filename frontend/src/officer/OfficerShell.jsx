@@ -3,7 +3,7 @@ import { ApiError, fetchReviewQueue, fetchTickets, runDemoScenario } from "../sh
 import { RefreshIcon } from "../shared/icons";
 import { formatTemplate, getText } from "../shared/i18n/index.js";
 import { useVisibilityPolling } from "../shared/useVisibilityPolling";
-import { computeDemoCounts, sortPriorityQueue } from "./officerUtils";
+import { computeDemoCounts, computeOfficerKpis, sortPriorityQueue } from "./officerUtils";
 import PinGate from "./PinGate";
 import PriorityQueuePage from "./PriorityQueuePage";
 import ResolveModal from "./ResolveModal";
@@ -37,6 +37,7 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
   const [demoRunning, setDemoRunning] = useState(false);
   const [demoError, setDemoError] = useState("");
   const [seedSummary, setSeedSummary] = useState(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState("");
 
   const loadOfficerData = useCallback(
     async ({ initial = false } = {}) => {
@@ -50,6 +51,9 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
         ]);
         setTickets(allTickets);
         setReviewQueue(reviewRows);
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        );
       } catch (err) {
         if (err instanceof ApiError && (err.code === "RATE_LIMIT" || err.code === "TIMEOUT")) {
           setError(t.errors.rateLimitOrTimeout);
@@ -118,6 +122,8 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
     { path: "/officer/resolved", label: to.navResolved },
   ];
 
+  const kpis = computeOfficerKpis(tickets, reviewQueue);
+
   return (
     <div className="officer-shell">
       <aside className="officer-rail" aria-label="Officer navigation">
@@ -160,10 +166,60 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
       </aside>
 
       <main className="officer-content">
+        <section className="officer-kpi-grid" aria-label={to.wardSubtitle}>
+          <button
+            type="button"
+            className="card kpi-card"
+            onClick={() => navigate("/officer")}
+          >
+            <span className="kpi-label">{to.kpiActive}</span>
+            <strong className="kpi-value mono">{kpis.activeCount}</strong>
+          </button>
+          <button
+            type="button"
+            className={`card kpi-card ${kpis.dangerCount > 0 ? "is-danger" : ""}`}
+            onClick={() => navigate("/officer")}
+          >
+            <span className="kpi-label">{to.kpiDanger}</span>
+            <strong className="kpi-value mono">{kpis.dangerCount}</strong>
+          </button>
+          <button
+            type="button"
+            className={`card kpi-card ${kpis.breachedCount > 0 ? "is-danger" : ""}`}
+            onClick={() => navigate("/officer")}
+          >
+            <span className="kpi-label">{to.kpiBreached}</span>
+            <strong className="kpi-value mono">{kpis.breachedCount}</strong>
+          </button>
+          <button
+            type="button"
+            className={`card kpi-card ${kpis.reviewCount > 0 ? "is-amber" : ""}`}
+            onClick={() => navigate("/officer/review")}
+          >
+            <span className="kpi-label">{to.kpiReview}</span>
+            <strong className="kpi-value mono">{kpis.reviewCount}</strong>
+          </button>
+          <button
+            type="button"
+            className="card kpi-card is-teal"
+            onClick={() => navigate("/officer/resolved")}
+          >
+            <span className="kpi-label">{to.kpiResolved}</span>
+            <strong className="kpi-value mono">{kpis.resolvedCount}</strong>
+          </button>
+        </section>
+
         <section className="card officer-demo-bar" aria-label={to.runDemo}>
-          <span className="chip chip-teal" style={{ fontSize: "0.86rem", padding: "6px 12px" }}>
-            {formatTemplate(to.demoCounter, { x: demoCounts.reports, y: demoCounts.tickets })}
-          </span>
+          <div className="row-wrap">
+            <span className="chip chip-teal" style={{ fontSize: "0.86rem", padding: "6px 12px" }}>
+              {formatTemplate(to.demoCounter, { x: demoCounts.reports, y: demoCounts.tickets })}
+            </span>
+            {lastSyncedAt && (
+              <span className="muted mono" style={{ fontSize: "0.78rem" }}>
+                {to.lastSynced}: {lastSyncedAt}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             className="btn btn-teal"
@@ -174,6 +230,19 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
             <span>{demoRunning ? to.runningDemo : to.runDemo}</span>
           </button>
         </section>
+
+        {error && tickets.length > 0 && (
+          <div className="alert alert-warn row-between" role="status">
+            <span>{t.common.offlineBanner}</span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => loadOfficerData({ initial: false })}
+            >
+              {t.common.staleRetry}
+            </button>
+          </div>
+        )}
 
         {demoError && (
           <p className="alert alert-danger" role="alert" style={{ margin: 0 }}>

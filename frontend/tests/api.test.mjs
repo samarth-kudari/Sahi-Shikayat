@@ -17,11 +17,14 @@ import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
 import { extractDrawerReasons, getMarkerVisual } from "../src/citizen/mapUtils.js";
 import {
   computeDemoCounts,
+  computeOfficerKpis,
   extractReviewFlags,
   extractReviewReasons,
+  filterPriorityQueue,
   getDisplayPriorityScore,
   guessMergeCandidateId,
   isProofNeedsReview,
+  isTicketBreached,
   sortPriorityQueue,
   verifyOfficerPin,
 } from "../src/officer/officerUtils.js";
@@ -288,4 +291,38 @@ test("EN and HI i18n dictionaries have identical key structure", () => {
         return obj[k] && typeof obj[k] === "object" ? collectKeys(obj[k], path) : [path];
       });
   assert.deepEqual(collectKeys(en), collectKeys(hi));
+});
+
+test("computeOfficerKpis and filterPriorityQueue compute live counts and filter cleanly", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const tickets = [
+    { id: 1, status: "open", category: "open_manhole", danger: true, sla_due: "2026-12-16T11:00:00Z" },
+    { id: 2, status: "assigned", category: "pothole", danger: false, sla_due: "2026-12-17T12:00:00Z" },
+    { id: 3, status: "resolved", category: "garbage", danger: false, sla_due: "2026-12-16T10:00:00Z" },
+  ];
+  const reviewQueue = [{ id: 4, status: "needs_review" }];
+
+  assert.equal(isTicketBreached(tickets[0], now), true);
+  assert.equal(isTicketBreached(tickets[1], now), false);
+  assert.equal(isTicketBreached(tickets[2], now), false);
+
+  assert.deepEqual(computeOfficerKpis(tickets, reviewQueue, now), {
+    activeCount: 2,
+    dangerCount: 1,
+    breachedCount: 1,
+    reviewCount: 1,
+    resolvedCount: 1,
+  });
+
+  const active = sortPriorityQueue(tickets);
+  assert.equal(filterPriorityQueue(active, { filterMode: "danger", nowMs: now }).length, 1);
+  assert.equal(filterPriorityQueue(active, { filterMode: "breached", nowMs: now }).length, 1);
+  assert.deepEqual(
+    filterPriorityQueue(active, { query: "pothole", nowMs: now }).map((t) => t.id),
+    [2]
+  );
+  assert.deepEqual(
+    filterPriorityQueue(active, { query: "#1", nowMs: now }).map((t) => t.id),
+    [1]
+  );
 });
