@@ -103,6 +103,8 @@ async def create_report(
     session: Session = Depends(get_session),
 ) -> dict:
     """Accept a citizen complaint (GPS + note + optional photo) and run the triage pipeline."""
+    if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+        raise HTTPException(status_code=422, detail="lat/lng coordinates are out of valid range")
     image_bytes = await photo.read() if photo is not None else b""
     photo_url = _save_upload(photo, image_bytes)
     return process_report(

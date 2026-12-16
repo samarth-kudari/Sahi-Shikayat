@@ -131,6 +131,8 @@ def report_to_dict(report: Report) -> dict:
 
 def ticket_to_dict(ticket: Ticket, reports: Optional[list[Report]] = None) -> dict:
     """Serialize a Ticket row and optionally embed its linked citizen reports."""
+    priority_val = round(ticket.priority, 2)
+    sla_iso = _iso_utc(ticket.sla_deadline)
     payload = {
         "id": ticket.id,
         "title": ticket.title,
@@ -147,9 +149,11 @@ def ticket_to_dict(ticket: Ticket, reports: Optional[list[Report]] = None) -> di
         "address_hint": ticket.address_hint,
         "ward": ticket.ward,
         "report_count": ticket.report_count,
-        "priority": round(ticket.priority, 2),
+        "priority": priority_val,
+        "priority_score": priority_val,
         "sla_hours": ticket.sla_hours,
-        "sla_deadline": _iso_utc(ticket.sla_deadline),
+        "sla_deadline": sla_iso,
+        "sla_due": sla_iso,
         "created_at": _iso_utc(ticket.created_at),
         "updated_at": _iso_utc(ticket.updated_at),
         "resolved_at": _iso_utc(ticket.resolved_at) if ticket.resolved_at else None,
