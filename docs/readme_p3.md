@@ -29,3 +29,11 @@ python -m venv .venv
 pip install -r backend/requirements.txt -r req-dedupe.txt
 pytest tests/test_photo_check.py tests/test_dedupe.py -v
 ```
+
+## Demo Seed Scenarios (`seed/demo_scenarios.json`)
+
+- `seed/demo_underpass_angle1.jpg`, `seed/demo_underpass_angle2.jpg`: Flooded underpass cluster within 40 m (`12.9716, 77.5946`).
+- `seed/demo_pothole_street.jpg`, `seed/demo_garbage_street.jpg`: Pothole and garbage pile 15 m apart on the same street (`12.9725, 77.5955` vs `12.972635, 77.5955`).
+- `seed/demo_open_manhole_300m.jpg`: Open manhole 300 m away (`12.9743, 77.5946`).
+- `seed/sample_pothole_no_exif.jpg`, `seed/sample_waterlogging_edited.jpg`: Stripped-EXIF and edited-software test photos.
+

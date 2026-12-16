@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
 from backend import dedupe
+from backend.photo_check import check_photo
 
 BASE_LAT = 12.9716
 BASE_LNG = 77.5946
@@ -209,3 +212,191 @@ def test_clean_ticket_text_strips_category_prefix():
     cleaned = dedupe._clean_ticket_text(ticket)
     assert cleaned.startswith("Uncovered drain near school gate")
     assert not cleaned.startswith("Open Manhole:")
+
+
+# --- End-to-end hackathon problem scenarios using seed/ demo assets ---
+
+def test_scenario_1_25_underpass_reports_within_40m_merge_into_one_ticket(monkeypatch):
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    scenario = next(s for s in manifest["scenarios"] if s["id"] == "underpass_cluster")
+    center_lat = scenario["center"]["lat"]
+    center_lng = scenario["center"]["lng"]
+    photo_1 = Path(scenario["photo_files"][0]).read_bytes()
+    photo_2 = Path(scenario["photo_files"][1]).read_bytes()
+
+    # Alternate strong semantic matches (0.89) and borderline paraphrases (0.68) resolved by vision judge.
+    def deterministic_sim(query: str, candidates: list[str]) -> list[float]:
+        score = 0.68 if "bridge" in query.lower() else 0.89
+        return [score for _ in candidates]
+
+    monkeypatch.setattr(dedupe, "_compute_text_similarities", deterministic_sim)
+
+    def underpass_judge(_img_a: bytes, _img_b: bytes, _prompt: str) -> dict:
+        return {"same_issue": True, "reason": "Both photos show the same flooded underpass."}
+
+    open_tickets: list[dict] = []
+    notes = scenario["sample_notes"]
+
+    for idx in range(25):
+        # First report at the center; remaining 24 spread around a <= 38 m circle from it.
+        if idx == 0:
+            d_lat = 0.0
+            d_lng = 0.0
+        else:
+            angle = (2.0 * math.pi * idx) / 24.0
+            radius_deg = 0.00015 + (idx % 3) * 0.00009  # ~16 m to ~36 m
+            d_lat = radius_deg * math.sin(angle)
+            d_lng = radius_deg * math.cos(angle)
+        img_bytes = photo_1 if idx % 2 == 0 else photo_2
+        note_en = notes[idx % len(notes)]
+
+        report = {
+            "lat": center_lat + d_lat,
+            "lng": center_lng + d_lng,
+            "category": "waterlogging",
+            "danger": False,
+            "note_en": note_en,
+            "photo_hash": f"underpass-hash-{idx % 2}",
+            "image_bytes": img_bytes,
+        }
+        res = dedupe.find_duplicate(report, open_tickets, judge_fn=underpass_judge)
+        if res["decision"] == "new":
+            open_tickets.append(
+                {
+                    "id": len(open_tickets) + 1,
+                    "lat": report["lat"],
+                    "lng": report["lng"],
+                    "category": report["category"],
+                    "danger": report["danger"],
+                    "title": f"Waterlogging: {note_en}",
+                    "ai_reason": "Flooded underpass",
+                    "status": "open",
+                    "image_bytes": img_bytes,
+                    "photo_hash": report["photo_hash"],
+                    "report_count": 1,
+                }
+            )
+        else:
+            assert res["decision"] == "merge"
+            assert res["distance_m"] <= 40.0
+            matched = next(t for t in open_tickets if t["id"] == res["ticket_id"])
+            matched["report_count"] += 1
+
+    assert len(open_tickets) == 1
+    assert open_tickets[0]["report_count"] == 25
+
+
+def test_scenario_2_pothole_and_garbage_15m_apart_stay_separate(monkeypatch):
+    monkeypatch.setattr(dedupe, "_compute_text_similarities", lambda q, c: [0.95 for _ in c])
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    scenario = next(s for s in manifest["scenarios"] if s["id"] == "same_street_different_issues")
+    pothole_rep, garbage_rep = scenario["reports"]
+
+    dist = dedupe._haversine_m(
+        pothole_rep["lat"], pothole_rep["lng"], garbage_rep["lat"], garbage_rep["lng"]
+    )
+    assert 12.0 <= dist <= 18.0
+
+    open_tickets = [
+        {
+            "id": 1,
+            "lat": pothole_rep["lat"],
+            "lng": pothole_rep["lng"],
+            "category": pothole_rep["category"],
+            "danger": False,
+            "title": f"Pothole: {pothole_rep['note_en']}",
+            "status": "open",
+        }
+    ]
+    res = dedupe.find_duplicate(garbage_rep, open_tickets)
+    assert res["decision"] == "new"
+    assert res["ticket_id"] is None
+
+
+def test_scenario_3_open_manhole_300m_away_stays_separate(monkeypatch):
+    monkeypatch.setattr(dedupe, "_compute_text_similarities", lambda q, c: [0.99 for _ in c])
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    underpass = next(s for s in manifest["scenarios"] if s["id"] == "underpass_cluster")
+    manhole = next(s for s in manifest["scenarios"] if s["id"] == "open_manhole_300m")
+
+    dist = dedupe._haversine_m(
+        underpass["center"]["lat"], underpass["center"]["lng"], manhole["lat"], manhole["lng"]
+    )
+    assert 290.0 <= dist <= 310.0
+
+    # Even with an earlier underpass ticket and another manhole 300 m away, it stays separate.
+    open_tickets = [
+        {
+            "id": 1,
+            "lat": underpass["center"]["lat"],
+            "lng": underpass["center"]["lng"],
+            "category": "waterlogging",
+            "danger": False,
+            "title": "Waterlogging: Flooded underpass",
+            "status": "open",
+        },
+        {
+            "id": 2,
+            "lat": underpass["center"]["lat"],
+            "lng": underpass["center"]["lng"],
+            "category": "open_manhole",
+            "danger": True,
+            "title": "Open Manhole: Uncovered pit",
+            "status": "open",
+        },
+    ]
+    res = dedupe.find_duplicate(manhole, open_tickets)
+    assert res["decision"] == "new"
+    assert res["ticket_id"] is None
+
+
+def test_scenario_4_same_photo_from_different_locations_gets_photo_reused():
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    scenario = next(s for s in manifest["scenarios"] if s["id"] == "reused_photo_different_location")
+    img_bytes = Path(scenario["photo_file"]).read_bytes()
+
+    first = check_photo(
+        img_bytes,
+        scenario["first_location"]["lat"],
+        scenario["first_location"]["lng"],
+        known_hashes=[],
+    )
+    assert first["phash"]
+
+    second = check_photo(
+        img_bytes,
+        scenario["second_location"]["lat"],
+        scenario["second_location"]["lng"],
+        known_hashes=[first["phash"]],
+    )
+    codes = [f["code"] for f in second["flags"]]
+    assert "PHOTO_REUSED" in codes
+
+
+def test_scenario_5_no_exif_is_soft_flag_not_rejection():
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    scenario = next(s for s in manifest["scenarios"] if s["id"] == "no_exif_soft_signal")
+    img_bytes = Path(scenario["photo_file"]).read_bytes()
+
+    res = check_photo(img_bytes, scenario["lat"], scenario["lng"], known_hashes=[])
+    assert [f["code"] for f in res["flags"]] == ["NO_EXIF"]
+    assert res["score"] > 0
+    assert len(res["phash"]) == 16
+
+
+def test_demo_manifest_seed_files_exist_and_under_300kb():
+    manifest = json.loads(Path("seed/demo_scenarios.json").read_text(encoding="utf-8"))
+    referenced: set[Path] = set()
+    for scenario in manifest["scenarios"]:
+        if "photo_file" in scenario:
+            referenced.add(Path(scenario["photo_file"]))
+        for p in scenario.get("photo_files", []):
+            referenced.add(Path(p))
+        for rep in scenario.get("reports", []):
+            if "photo_file" in rep:
+                referenced.add(Path(rep["photo_file"]))
+
+    assert len(referenced) >= 5
+    for path in sorted(referenced):
+        assert path.is_file(), f"Missing seed file: {path}"
+        assert path.stat().st_size < 300 * 1024
