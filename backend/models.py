@@ -3,13 +3,17 @@
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
 from sqlalchemy import text
 from sqlmodel import Field, Session, SQLModel, create_engine
 
-load_dotenv()
+# Load backend/.env first, then project root .env if present (override=False preserves shell env).
+_BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(_BACKEND_DIR / ".env")
+load_dotenv(_BACKEND_DIR.parent / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./civic.db")
 

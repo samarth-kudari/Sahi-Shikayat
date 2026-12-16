@@ -430,7 +430,10 @@ def test_transcribe_validation_missing_env_rate_limit_and_success(client, monkey
     assert body["model"] == "gemini-test-model"
     assert captured["model"] == "gemini-test-model"
 
-    # Rate limit (429) -> clear 429 error so frontend falls back to typing
+    # Rate limit (429) without Groq fallback -> clear 429 error so frontend falls back to typing
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_WHISPER_MODEL", raising=False)
+
     class RateLimitModels:
         def generate_content(self, **_kwargs):
             raise RuntimeError("429 RESOURCE_EXHAUSTED")
@@ -446,6 +449,25 @@ def test_transcribe_validation_missing_env_rate_limit_and_success(client, monkey
     )
     assert rl_resp.status_code == 429
     assert "rate-limited" in rl_resp.json()["detail"].lower()
+
+    # Rate limit (429) WITH Groq fallback configured -> succeeds via Groq Whisper
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
+
+    def fake_groq_post(*_args, **_kwargs):
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"text": "Manhole open near corner", "language": "english"},
+        )
+
+    monkeypatch.setattr(pipeline_module.httpx, "post", fake_groq_post)
+    fallback_resp = client.post(
+        "/transcribe",
+        files={"audio": ("voice.webm", b"fake-webm", "audio/webm")},
+    )
+    assert fallback_resp.status_code == 200
+    assert fallback_resp.json()["transcript"] == "Manhole open near corner"
+    assert fallback_resp.json()["model"] == "whisper-large-v3-turbo"
 
 
 def test_seed_scenario_missing_and_image_hash_cache(client, tmp_path, monkeypatch):

@@ -4,13 +4,20 @@ import io
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, Optional
 
 import exifread
+import httpx
+from dotenv import load_dotenv
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 from sqlmodel import Session, select
+
+_BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(_BACKEND_DIR / ".env")
+load_dotenv(_BACKEND_DIR.parent / ".env")
 
 from backend.classifier import classify
 from backend.dedupe import find_duplicate
@@ -94,23 +101,62 @@ def _strip_json_fences(raw: str) -> str:
     return text
 
 
-def transcribe_audio(audio_bytes: bytes, mime_type: str) -> dict:
-    """Transcribe audio verbatim in its spoken language via Gemini (no translation)."""
-    if not audio_bytes:
-        raise TranscriptionError(400, "Uploaded audio file is empty.")
-
+def get_required_llm_config() -> tuple[str, str]:
+    """Read LLM_API_KEY and LLM_MODEL from environment, raising a clear error if missing."""
     api_key = os.getenv("LLM_API_KEY", "").strip()
     model_name = os.getenv("LLM_MODEL", "").strip()
     if not api_key:
         raise TranscriptionError(
             503,
-            "Voice transcription unavailable: LLM_API_KEY is not configured. Please type your note.",
+            "Missing required environment variable LLM_API_KEY. Set it in backend/.env or type your note.",
         )
     if not model_name:
         raise TranscriptionError(
             503,
-            "Voice transcription unavailable: LLM_MODEL is not configured. Please type your note.",
+            "Missing required environment variable LLM_MODEL. Set it in backend/.env or type your note.",
         )
+    return api_key, model_name
+
+
+def _transcribe_with_groq(audio_bytes: bytes, mime_type: str) -> Optional[dict]:
+    """Fallback verbatim transcription via Groq Whisper when GROQ_API_KEY and GROQ_WHISPER_MODEL are set."""
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_model = os.getenv("GROQ_WHISPER_MODEL", "").strip()
+    if not groq_key or not groq_model:
+        return None
+
+    ext = "wav" if mime_type == "audio/wav" else "webm"
+    try:
+        resp = httpx.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {groq_key}"},
+            data={"model": groq_model, "response_format": "verbose_json"},
+            files={"file": (f"voice.{ext}", audio_bytes, mime_type)},
+            timeout=25.0,
+        )
+    except Exception:
+        return None
+
+    if resp.status_code != 200:
+        return None
+    payload = resp.json()
+    transcript = str(payload.get("text") or "").strip()
+    if not transcript:
+        return None
+    return {
+        "transcript": transcript,
+        "language": str(payload.get("language") or "unknown").strip().lower(),
+        "language_name": "",
+        "model": groq_model,
+    }
+
+
+def transcribe_audio(audio_bytes: bytes, mime_type: str) -> dict:
+    """Transcribe audio verbatim in its spoken language via Gemini (with optional Groq fallback)."""
+    if not audio_bytes:
+        raise TranscriptionError(400, "Uploaded audio file is empty.")
+
+    api_key, model_name = get_required_llm_config()
 
     prompt = (
         "Transcribe this audio recording verbatim in the EXACT spoken language. "
@@ -136,6 +182,9 @@ def transcribe_audio(audio_bytes: bytes, mime_type: str) -> dict:
             ),
         )
     except genai_errors.APIError as exc:
+        fallback = _transcribe_with_groq(audio_bytes, mime_type)
+        if fallback is not None:
+            return fallback
         err_text = str(exc)
         if getattr(exc, "code", None) == 429 or "RESOURCE_EXHAUSTED" in err_text or "429" in err_text:
             raise TranscriptionError(
@@ -152,11 +201,17 @@ def transcribe_audio(audio_bytes: bytes, mime_type: str) -> dict:
             f"Voice transcription failed ({err_text}). Please type your note instead.",
         ) from exc
     except TimeoutError as exc:
+        fallback = _transcribe_with_groq(audio_bytes, mime_type)
+        if fallback is not None:
+            return fallback
         raise TranscriptionError(
             504,
             "Voice transcription timed out. Please type your note instead.",
         ) from exc
     except Exception as exc:
+        fallback = _transcribe_with_groq(audio_bytes, mime_type)
+        if fallback is not None:
+            return fallback
         err_text = str(exc)
         if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
             raise TranscriptionError(
