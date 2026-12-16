@@ -1,0 +1,6 @@
+# Ignore dependencies, build artifacts, and local env secrets
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
