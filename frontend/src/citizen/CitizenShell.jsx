@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from "react";
 import { CameraIcon, MapIcon, ShieldIcon } from "../shared/icons";
-import { getText } from "../shared/i18n/index.js";
+import { formatTemplate, getText } from "../shared/i18n/index.js";
 import ReportPage from "./ReportPage";
 
 const PublicMapPage = lazy(() => import("./PublicMapPage"));
@@ -10,7 +10,7 @@ const PublicMapPage = lazy(() => import("./PublicMapPage"));
  * Routes: "/" (Report) and "/map" (Public Map).
  * Contains ZERO officer controls, status buttons, review actions, or seed triggers.
  */
-export default function CitizenShell({ route, navigate, lang, onLangChange }) {
+export default function CitizenShell({ route, navigate, lang, onLangChange, session, onLogout }) {
   const t = getText(lang);
   const isMap = route === "/map";
 
@@ -24,25 +24,36 @@ export default function CitizenShell({ route, navigate, lang, onLangChange }) {
             </span>
             <div>
               <h1 className="brand-title">{t.appName}</h1>
-              <p className="brand-sub">{t.appTagline}</p>
+              <p className="brand-sub">
+                {session?.name
+                  ? formatTemplate(t.auth.signedInAs, { name: session.name })
+                  : t.appTagline}
+              </p>
             </div>
           </div>
 
-          <div className="lang-toggle" role="group" aria-label="Language toggle">
-            <button
-              type="button"
-              className={`lang-toggle-btn ${lang === "en" ? "is-active" : ""}`}
-              onClick={() => onLangChange("en")}
-            >
-              {t.common.en}
-            </button>
-            <button
-              type="button"
-              className={`lang-toggle-btn ${lang === "hi" ? "is-active" : ""}`}
-              onClick={() => onLangChange("hi")}
-            >
-              {t.common.hi}
-            </button>
+          <div className="topbar-actions">
+            <div className="lang-toggle" role="group" aria-label="Language toggle">
+              <button
+                type="button"
+                className={`lang-toggle-btn ${lang === "en" ? "is-active" : ""}`}
+                onClick={() => onLangChange("en")}
+              >
+                {t.common.en}
+              </button>
+              <button
+                type="button"
+                className={`lang-toggle-btn ${lang === "hi" ? "is-active" : ""}`}
+                onClick={() => onLangChange("hi")}
+              >
+                {t.common.hi}
+              </button>
+            </div>
+            {onLogout && (
+              <button type="button" className="btn-signout-sm" onClick={onLogout}>
+                {t.auth.signOut}
+              </button>
+            )}
           </div>
         </div>
       </header>

@@ -17,7 +17,7 @@ const SESSION_UNLOCK_KEY = "sahi_officer_unlocked";
  * Routes: "/officer" (queue), "/officer/review", "/officer/resolved".
  * Contains ZERO citizen report forms.
  */
-export default function OfficerShell({ route, navigate, lang, onLangChange }) {
+export default function OfficerShell({ route, navigate, lang, onLangChange, session, onLogout }) {
   const t = getText(lang);
   const to = t.officer;
 
@@ -129,7 +129,7 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
       <aside className="officer-rail" aria-label="Officer navigation">
         <div className="officer-rail-head">
           <div>
-            <h1 className="officer-rail-title">{to.wardTitle}</h1>
+            <h1 className="officer-rail-title">{session?.name || to.wardTitle}</h1>
             <p className="officer-rail-sub">{to.wardSubtitle}</p>
           </div>
           <div className="lang-toggle" role="group" aria-label="Language toggle">
@@ -163,6 +163,14 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
             </button>
           ))}
         </nav>
+
+        {onLogout && (
+          <div className="officer-rail-foot">
+            <button type="button" className="officer-rail-logout" onClick={onLogout}>
+              {t.auth.signOut}
+            </button>
+          </div>
+        )}
       </aside>
 
       <main className="officer-content">

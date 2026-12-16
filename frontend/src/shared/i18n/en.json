@@ -165,5 +165,26 @@
     "inspectNoNote": "No citizen note",
     "queueTableLabel": "Ward priority triage table",
     "lastSynced": "Synced"
+  },
+  "auth": {
+    "portalBadge": "Unified Civic Portal",
+    "loginTitle": "Sign in to Sahi-Shikayat",
+    "loginSubtitle": "Choose Citizen (User) to report & track street issues, or Admin (Ward Officer) to triage & resolve.",
+    "roleUser": "User (Citizen)",
+    "roleAdmin": "Admin (Officer)",
+    "userNameLabel": "Your name",
+    "userNamePlaceholder": "e.g. Aarav Sharma",
+    "userNameRequired": "Please enter your name to continue as Citizen.",
+    "userPhoneLabel": "Mobile number (optional)",
+    "userPhonePlaceholder": "10-digit mobile number",
+    "userSubmit": "Sign In as User",
+    "adminIdLabel": "Officer ID / Ward",
+    "adminIdPlaceholder": "e.g. Ward 14 Officer",
+    "adminPinLabel": "Admin PIN",
+    "adminPinPlaceholder": "Enter Ward Officer PIN",
+    "adminSubmit": "Sign In as Admin",
+    "signedInAs": "Signed in: {name}",
+    "signOut": "Sign Out",
+    "demoNotice": "Demo-level role login stored in your browser session (not production auth)."
   }
 }

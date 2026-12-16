@@ -165,5 +165,26 @@
     "inspectNoNote": "कोई विवरण नहीं",
     "queueTableLabel": "वार्ड प्राथमिकता ट्राइएज तालिका",
     "lastSynced": "सिंक समय"
+  },
+  "auth": {
+    "portalBadge": "एकीकृत नागरिक पोर्टल",
+    "loginTitle": "सही-शिकायत में लॉगिन करें",
+    "loginSubtitle": "समस्या दर्ज करने व नक्शा देखने के लिए नागरिक चुनें, या ट्राइएज डैशबोर्ड के लिए अधिकारी चुनें।",
+    "roleUser": "नागरिक (User)",
+    "roleAdmin": "अधिकारी (Admin)",
+    "userNameLabel": "आपका नाम",
+    "userNamePlaceholder": "जैसे: आरव शर्मा",
+    "userNameRequired": "नागरिक के रूप में आगे बढ़ने के लिए कृपया नाम लिखें।",
+    "userPhoneLabel": "मोबाइल नंबर (वैकल्पिक)",
+    "userPhonePlaceholder": "10 अंकों का मोबाइल नंबर",
+    "userSubmit": "नागरिक लॉगिन",
+    "adminIdLabel": "अधिकारी आईडी / वार्ड",
+    "adminIdPlaceholder": "जैसे: वार्ड 14 अधिकारी",
+    "adminPinLabel": "अधिकारी पिन",
+    "adminPinPlaceholder": "वार्ड अधिकारी पिन दर्ज करें",
+    "adminSubmit": "अधिकारी लॉगिन",
+    "signedInAs": "लॉगिन: {name}",
+    "signOut": "लॉगआउट",
+    "demoNotice": "यह ब्राउज़र सेशन आधारित डेमो भूमिका लॉगिन है।"
   }
 }

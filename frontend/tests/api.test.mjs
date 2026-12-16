@@ -28,7 +28,13 @@ import {
   sortPriorityQueue,
   verifyOfficerPin,
 } from "../src/officer/officerUtils.js";
-import { isCitizenRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
+import {
+  clearAuthSession,
+  getStoredAuthSession,
+  saveCitizenSession,
+  saveOfficerSession,
+} from "../src/shared/authSession.js";
+import { isCitizenRoute, isLoginRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
 import { computeSlaDisplay } from "../src/shared/useSlaCountdown.js";
 
 test("routing separates citizen and officer route groups cleanly", () => {
@@ -325,4 +331,35 @@ test("computeOfficerKpis and filterPriorityQueue compute live counts and filter 
     filterPriorityQueue(active, { query: "#1", nowMs: now }).map((t) => t.id),
     [1]
   );
+});
+
+test("unified login routing and authSession store Citizen and Officer sessions cleanly", () => {
+  assert.equal(normalizeRoute("/login"), "/login");
+  assert.equal(isLoginRoute("/login"), true);
+  assert.equal(isCitizenRoute("/login"), false);
+  assert.equal(isOfficerRoute("/login"), false);
+
+  const mem = new Map();
+  const mockStore = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  assert.equal(getStoredAuthSession(mockStore), null);
+  saveCitizenSession({ name: "Aarav", phone: "9876543210" }, mockStore);
+  assert.deepEqual(getStoredAuthSession(mockStore), {
+    role: "citizen",
+    name: "Aarav",
+    phone: "9876543210",
+  });
+
+  saveOfficerSession({ adminId: "Ward 14 Officer" }, mockStore);
+  assert.deepEqual(getStoredAuthSession(mockStore), {
+    role: "officer",
+    name: "Ward 14 Officer",
+  });
+
+  clearAuthSession(mockStore);
+  assert.equal(getStoredAuthSession(mockStore), null);
 });

@@ -1,12 +1,10 @@
+import { verifyOfficerPin } from "../shared/authSession.js";
+
 /**
  * Pure officer helpers: PIN check and priority queue display sorting.
  * Never recomputes priority_score or SLA on the client.
  */
-export function verifyOfficerPin(enteredPin, expectedPin) {
-  const expected = String(expectedPin || "").trim();
-  if (!expected) return false;
-  return String(enteredPin || "").trim() === expected;
-}
+export { verifyOfficerPin };
 
 export function getDisplayPriorityScore(ticket) {
   const raw = ticket?.priority_score ?? ticket?.priority;
