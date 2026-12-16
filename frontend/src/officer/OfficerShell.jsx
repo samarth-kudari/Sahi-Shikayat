@@ -1,6 +1,12 @@
-import React from "react";
-import { LockIcon } from "../shared/icons";
+import React, { useCallback, useEffect, useState } from "react";
+import { ApiError, fetchReviewQueue, fetchTickets } from "../shared/api";
 import { formatTemplate, getText } from "../shared/i18n/index.js";
+import { useVisibilityPolling } from "../shared/useVisibilityPolling";
+import { sortPriorityQueue } from "./officerUtils";
+import PinGate from "./PinGate";
+import PriorityQueuePage from "./PriorityQueuePage";
+
+const SESSION_UNLOCK_KEY = "sahi_officer_unlocked";
 
 /**
  * Officer-only desktop-first shell (900px+ baseline, tablet-ready).
@@ -9,10 +15,78 @@ import { formatTemplate, getText } from "../shared/i18n/index.js";
  */
 export default function OfficerShell({ route, navigate, lang, onLangChange }) {
   const t = getText(lang);
+  const to = t.officer;
+
+  const [unlocked, setUnlocked] = useState(() => {
+    try {
+      return typeof sessionStorage !== "undefined" && sessionStorage.getItem(SESSION_UNLOCK_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const [tickets, setTickets] = useState([]);
+  const [reviewQueue, setReviewQueue] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadOfficerData = useCallback(
+    async ({ initial = false } = {}) => {
+      if (!unlocked) return;
+      if (initial) setLoading(true);
+      setError("");
+      try {
+        const [allTickets, reviewRows] = await Promise.all([
+          fetchTickets(),
+          fetchReviewQueue(),
+        ]);
+        setTickets(allTickets);
+        setReviewQueue(reviewRows);
+      } catch (err) {
+        if (err instanceof ApiError && (err.code === "RATE_LIMIT" || err.code === "TIMEOUT")) {
+          setError(t.errors.rateLimitOrTimeout);
+        } else if (err instanceof ApiError && err.code === "OFFLINE") {
+          setError(t.errors.offline);
+        } else {
+          setError(err?.message || t.errors.offline);
+        }
+      } finally {
+        if (initial) setLoading(false);
+      }
+    },
+    [unlocked, t.errors.offline, t.errors.rateLimitOrTimeout]
+  );
+
+  useEffect(() => {
+    if (unlocked) {
+      loadOfficerData({ initial: true });
+    }
+  }, [unlocked, loadOfficerData]);
+
+  useVisibilityPolling(() => loadOfficerData({ initial: false }), 15000, unlocked);
+
+  if (!unlocked) {
+    return (
+      <PinGate
+        lang={lang}
+        onLangChange={onLangChange}
+        onUnlock={() => {
+          try {
+            sessionStorage.setItem(SESSION_UNLOCK_KEY, "1");
+          } catch {
+            // Ignore storage restrictions.
+          }
+          setUnlocked(true);
+        }}
+      />
+    );
+  }
+
+  const activeQueueCount = sortPriorityQueue(tickets).length;
   const navItems = [
-    { path: "/officer", label: formatTemplate(t.officer.navQueue, { n: 0 }) },
-    { path: "/officer/review", label: formatTemplate(t.officer.navReview, { n: 0 }) },
-    { path: "/officer/resolved", label: t.officer.navResolved },
+    { path: "/officer", label: formatTemplate(to.navQueue, { n: activeQueueCount }) },
+    { path: "/officer/review", label: formatTemplate(to.navReview, { n: reviewQueue.length }) },
+    { path: "/officer/resolved", label: to.navResolved },
   ];
 
   return (
@@ -20,8 +94,8 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
       <aside className="officer-rail" aria-label="Officer navigation">
         <div className="officer-rail-head">
           <div>
-            <h1 className="officer-rail-title">{t.officer.wardTitle}</h1>
-            <p className="officer-rail-sub">{t.officer.wardSubtitle}</p>
+            <h1 className="officer-rail-title">{to.wardTitle}</h1>
+            <p className="officer-rail-sub">{to.wardSubtitle}</p>
           </div>
           <div className="lang-toggle" role="group" aria-label="Language toggle">
             <button
@@ -57,15 +131,31 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
       </aside>
 
       <main className="officer-content">
-        <section className="card">
-          <div className="row-wrap">
-            <LockIcon size={18} />
-            <strong>{t.officer.pinTitle}</strong>
-          </div>
-          <p className="muted" style={{ margin: "8px 0 0" }}>
-            Officer route <code>{route}</code> ready — PIN gate, queue, review &amp; resolved views (O1–O7) will be built in Steps 4–6.
-          </p>
-        </section>
+        {route === "/officer/review" ? (
+          <section className="card">
+            <h2 style={{ margin: "0 0 8px", fontSize: "1.15rem" }}>
+              {formatTemplate(to.navReview, { n: reviewQueue.length })}
+            </h2>
+            <p className="muted" style={{ margin: 0 }}>
+              Review actions (Merge / Split / Reject) and fake-photo flag chips (O6) will be built in Step 5.
+            </p>
+          </section>
+        ) : route === "/officer/resolved" ? (
+          <section className="card">
+            <h2 style={{ margin: "0 0 8px", fontSize: "1.15rem" }}>{to.navResolved}</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              Resolved history &amp; before/after slider (O5) will be built in Step 5.
+            </p>
+          </section>
+        ) : (
+          <PriorityQueuePage
+            tickets={tickets}
+            loading={loading}
+            error={error}
+            lang={lang}
+            onReload={() => loadOfficerData({ initial: false })}
+          />
+        )}
       </main>
     </div>
   );

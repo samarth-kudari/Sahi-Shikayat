@@ -15,6 +15,7 @@ import {
 import { formatTemplate, getText } from "../src/shared/i18n/index.js";
 import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
 import { extractDrawerReasons, getMarkerVisual } from "../src/citizen/mapUtils.js";
+import { getDisplayPriorityScore, sortPriorityQueue, verifyOfficerPin } from "../src/officer/officerUtils.js";
 import { isCitizenRoute, isOfficerRoute, normalizeRoute } from "../src/shared/routing.js";
 import { computeSlaDisplay } from "../src/shared/useSlaCountdown.js";
 
@@ -200,4 +201,24 @@ test("getMarkerVisual reserves red strictly for active danger and extracts drawe
     ],
   });
   assert.deepEqual(reasons, ["Flooded underpass", "18 m away, similarity 0.91"]);
+});
+
+test("verifyOfficerPin and sortPriorityQueue pin danger on top and exclude resolved/rejected", () => {
+  assert.equal(verifyOfficerPin("1414", "1414"), true);
+  assert.equal(verifyOfficerPin("0000", "1414"), false);
+  assert.equal(verifyOfficerPin("1414", ""), false);
+
+  const sorted = sortPriorityQueue([
+    { id: 1, status: "open", danger: false, priority_score: 520 },
+    { id: 2, status: "resolved", danger: true, priority_score: 1600 },
+    { id: 3, status: "open", danger: true, priority_score: 1410 },
+    { id: 4, status: "in_progress", danger: false, priority_score: 800 },
+    { id: 5, status: "rejected", danger: false, priority_score: 900 },
+  ]);
+  assert.deepEqual(
+    sorted.map((t) => t.id),
+    [3, 4, 1]
+  );
+  assert.equal(getDisplayPriorityScore({}), null);
+  assert.equal(getDisplayPriorityScore({ priority_score: 1504.6 }), 1505);
 });

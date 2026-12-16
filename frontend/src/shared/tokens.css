@@ -895,4 +895,90 @@ select {
   font-weight: 600;
 }
 
+/* O2-O4 Officer Priority Queue Table */
+.officer-skeleton-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.officer-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.officer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.officer-table th {
+  text-align: left;
+  padding: 10px 10px;
+  border-bottom: 2px solid var(--border);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.officer-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.officer-table tr.is-danger-row {
+  background: var(--danger-tint);
+}
+
+.officer-issue-cell {
+  display: grid;
+  gap: 4px;
+  min-width: 210px;
+}
+
+.sla-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--teal);
+  white-space: nowrap;
+}
+
+.sla-cell.is-breached {
+  color: var(--danger);
+}
+
+.status-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-pill-btn {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.status-pill-btn.is-active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #FFFFFF;
+}
+
+.status-pill-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+
 
