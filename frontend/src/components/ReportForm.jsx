@@ -13,7 +13,8 @@ const CATEGORY_HINTS = [
 
 function pickSupportedAudioMime() {
   if (typeof MediaRecorder === "undefined") return "";
-  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+  // Backend POST /transcribe accepts audio/webm or audio/wav.
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/wav"];
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
@@ -157,8 +158,9 @@ export default function ReportForm({ lang = "en", onSuccess }) {
         setRecording(false);
 
         const actualMime = recorder.mimeType || mimeType || "audio/webm";
-        const ext = actualMime.includes("mp4") ? "m4a" : actualMime.includes("ogg") ? "ogg" : "webm";
-        const audioBlob = new Blob(chunksRef.current, { type: actualMime });
+        const normalizedMime = actualMime.includes("wav") ? "audio/wav" : "audio/webm";
+        const ext = normalizedMime === "audio/wav" ? "wav" : "webm";
+        const audioBlob = new Blob(chunksRef.current, { type: normalizedMime });
 
         if (audioBlob.size === 0) {
           setVoiceError(tr.micEmpty);
@@ -267,6 +269,7 @@ export default function ReportForm({ lang = "en", onSuccess }) {
         lat: coords.lat,
         lng: coords.lng,
         note: effectiveNote,
+        language: lang,
       });
       onSuccess(result);
     } catch (err) {

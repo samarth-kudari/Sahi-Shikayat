@@ -7,6 +7,7 @@ import {
   computeSlaBuckets,
   computeWardBreakdown,
   extractFakeFlags,
+  extractSeedStats,
   extractTicketReasons,
   fetchReviewQueue,
   fetchTicketDetail,
@@ -484,4 +485,39 @@ test("computeSlaBuckets and computeWardBreakdown summarize active urgency and wa
     { ward: "Indiranagar", count: 2 },
     { ward: "Domlur", count: 1 },
   ]);
+});
+
+test("extractSeedStats handles P1 reports_processed/tickets_count and tickets array", () => {
+  assert.deepEqual(
+    extractSeedStats({ reports_processed: 27, tickets_count: 3, status: "ok" }),
+    { totalReports: 27, totalTickets: 3 }
+  );
+  assert.deepEqual(
+    extractSeedStats({ tickets: [{ report_count: 25 }, { report_count: 2 }] }),
+    { totalReports: 27, totalTickets: 2 }
+  );
+  assert.equal(extractSeedStats(null), null);
+});
+
+test("submitReport forwards selected language to POST /reports", async () => {
+  let capturedLang = "";
+  const mockFetch = async (_url, options) => {
+    capturedLang = options.body.get("language");
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ticket: { id: 1, category: "pothole", severity: 3 } }),
+    };
+  };
+
+  await submitReport({
+    photoFile: new Blob(["img"], { type: "image/jpeg" }),
+    lat: 12.97,
+    lng: 77.59,
+    note: "ಗುಂಡಿ",
+    language: "kn",
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(capturedLang, "kn");
 });

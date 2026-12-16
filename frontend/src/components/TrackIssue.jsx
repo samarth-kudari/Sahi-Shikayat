@@ -14,7 +14,7 @@ import BeforeAfterSlider from "./BeforeAfterSlider";
  * Complaint Tracking screen: lookup by Ticket ID or quick-pick from active tickets,
  * showing the 5-stage progress timeline, SLA time left, reasons, and Before/After slider.
  */
-export default function TrackIssue({ lang = "en" }) {
+export default function TrackIssue({ lang = "en", refreshSignal = 0 }) {
   const t = getText(lang);
   const tt = t.track;
 
@@ -28,7 +28,7 @@ export default function TrackIssue({ lang = "en" }) {
     fetchTickets()
       .then((list) => setRecentTickets(list.slice(0, 8)))
       .catch(() => {});
-  }, []);
+  }, [refreshSignal]);
 
   const loadTicket = async (idValue) => {
     const cleanId = String(idValue || "").trim().replace(/^#/, "");

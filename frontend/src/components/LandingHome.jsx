@@ -10,6 +10,7 @@ import { AlertIcon, PinIcon, ShieldCityIcon } from "./Icons";
  */
 export default function LandingHome({
   lang = "en",
+  refreshSignal = 0,
   onNavigate,
   onTicketsLoaded,
   onRunDemo,
@@ -41,7 +42,7 @@ export default function LandingHome({
     return () => {
       cancelled = true;
     };
-  }, [onTicketsLoaded]);
+  }, [onTicketsLoaded, refreshSignal]);
 
   const metrics = computeAnalytics(tickets);
   const highlighted = tickets.slice(0, 4);

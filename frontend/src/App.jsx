@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { computeDedupStats, fetchTickets, runDemoScenario } from "./api";
+import { computeDedupStats, extractSeedStats, fetchTickets, runDemoScenario } from "./api";
 import {
   BarChartIcon,
   CameraIcon,
@@ -53,15 +53,9 @@ export default function App() {
     setDemoError("");
     try {
       const result = await runDemoScenario();
-      if (
-        result &&
-        Number.isFinite(Number(result.reports_created)) &&
-        Number.isFinite(Number(result.tickets_created))
-      ) {
-        setStats({
-          totalReports: Number(result.reports_created),
-          totalTickets: Number(result.tickets_created),
-        });
+      const parsedStats = extractSeedStats(result);
+      if (parsedStats) {
+        setStats(parsedStats);
       } else {
         await refreshStats();
       }
@@ -168,6 +162,7 @@ export default function App() {
             {screen === "home" ? (
               <LandingHome
                 lang={lang}
+                refreshSignal={mapRefreshTick}
                 onNavigate={setScreen}
                 onTicketsLoaded={handleTicketsLoaded}
                 onRunDemo={handleRunDemo}
@@ -180,16 +175,17 @@ export default function App() {
                 onRunDemo={handleRunDemo}
               />
             ) : screen === "track" ? (
-              <TrackIssue lang={lang} />
+              <TrackIssue lang={lang} refreshSignal={mapRefreshTick} />
             ) : screen === "officer" ? (
               <OfficerDashboard
                 lang={lang}
+                refreshSignal={mapRefreshTick}
                 onTicketsLoaded={handleTicketsLoaded}
                 onRunDemo={handleRunDemo}
                 onOpenEvidence={() => setScreen("review")}
               />
             ) : screen === "review" ? (
-              <ReviewQueue lang={lang} />
+              <ReviewQueue lang={lang} refreshSignal={mapRefreshTick} />
             ) : reportResult ? (
               <ResultCard
                 lang={lang}

@@ -179,6 +179,7 @@ function RadiusClusterMap({ masterTicket }) {
  */
 export default function OfficerDashboard({
   lang = "en",
+  refreshSignal = 0,
   onTicketsLoaded,
   onRunDemo,
   onOpenEvidence,
@@ -223,7 +224,7 @@ export default function OfficerDashboard({
 
   useEffect(() => {
     loadTickets();
-  }, [loadTickets]);
+  }, [loadTickets, refreshSignal]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 10000);
@@ -252,8 +253,9 @@ export default function OfficerDashboard({
 
   useEffect(() => {
     if (section !== "duplicates" || clusterRanked.length === 0) return;
-    const targetId = selectedMasterId || clusterRanked[0].id;
-    setSelectedMasterId(targetId);
+    const stillExists = clusterRanked.some((tk) => tk.id === selectedMasterId);
+    const targetId = stillExists ? selectedMasterId : clusterRanked[0].id;
+    if (targetId !== selectedMasterId) setSelectedMasterId(targetId);
     setLoadingMaster(true);
     fetchTicketDetail(targetId)
       .then((data) => setMasterDetail(data))

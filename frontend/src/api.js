@@ -229,6 +229,7 @@ export async function submitReport({
   lat,
   lng,
   note,
+  language = "en",
   baseUrl,
   fetchImpl = fetch,
 }) {
@@ -248,6 +249,7 @@ export async function submitReport({
   formData.append("lat", String(lat));
   formData.append("lng", String(lng));
   formData.append("note", (note ?? "").trim());
+  formData.append("language", language || "en");
 
   const data = await fetchWithTimeout(
     `${getApiBaseUrl(baseUrl)}/reports`,
@@ -523,9 +525,29 @@ export async function runDemoScenario({ baseUrl, fetchImpl = fetch } = {}) {
   return fetchWithTimeout(
     `${getApiBaseUrl(baseUrl)}/seed/scenario`,
     { method: "POST" },
-    REQUEST_TIMEOUT_MS,
+    60000,
     fetchImpl
   );
+}
+
+/**
+ * Extract report & ticket counts from POST /seed/scenario across P1's response shape
+ * ({ reports_processed, tickets_count, tickets }) or fallback field aliases.
+ */
+export function extractSeedStats(seedResult) {
+  if (!seedResult || typeof seedResult !== "object") return null;
+  const rawReports = seedResult.reports_processed ?? seedResult.reports_created;
+  const rawTickets = seedResult.tickets_count ?? seedResult.tickets_created;
+  if (Number.isFinite(Number(rawReports)) && Number.isFinite(Number(rawTickets))) {
+    return {
+      totalReports: Number(rawReports),
+      totalTickets: Number(rawTickets),
+    };
+  }
+  if (Array.isArray(seedResult.tickets)) {
+    return computeDedupStats(seedResult.tickets);
+  }
+  return null;
 }
 
 /**

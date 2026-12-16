@@ -15,7 +15,7 @@ import { formatTemplate, getText } from "../i18n";
  * Col 2: Verification Checks (pHash, EXIF metadata, timestamp & GPS consistency cards)
  * Col 3: Verdict, Authenticity Score bar, Reasons for Flagging, and Approve/Split/Reject
  */
-export default function ReviewQueue({ lang = "en" }) {
+export default function ReviewQueue({ lang = "en", refreshSignal = 0 }) {
   const t = getText(lang);
   const tr = t.review;
 
@@ -41,7 +41,7 @@ export default function ReviewQueue({ lang = "en" }) {
 
   useEffect(() => {
     loadQueue();
-  }, [loadQueue]);
+  }, [loadQueue, refreshSignal]);
 
   const handleDecision = async (ticketId, action) => {
     setBusyId(ticketId);
