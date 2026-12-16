@@ -134,7 +134,43 @@ def test_extract_exif_metadata_with_exifread():
     assert parsed["gps_lng"] == pytest.approx(77.5946, abs=1e-4)
 
 
-def test_post_report_new_with_stubs_and_exif(client):
+def test_post_report_new_with_stubs_and_exif(client, monkeypatch):
+    monkeypatch.setattr(
+        pipeline_module,
+        "check_photo",
+        lambda _b, _lat, _lng, _h: {
+            "flags": [],
+            "score": 100,
+            "exif": {"_placeholder": "stubbed"},
+            "phash": "abcd1234",
+            "is_placeholder": True,
+        },
+    )
+    monkeypatch.setattr(
+        pipeline_module,
+        "classify",
+        lambda _b, _n: {
+            "category": "waterlogging",
+            "severity": 3,
+            "danger": False,
+            "confidence": 0.9,
+            "reason": "Stubbed classification",
+            "is_placeholder": True,
+        },
+    )
+    monkeypatch.setattr(
+        pipeline_module,
+        "find_duplicate",
+        lambda _new, _open: {
+            "decision": "new",
+            "ticket_id": None,
+            "distance_m": None,
+            "similarity": 0.0,
+            "reasons": ["No nearby duplicate"],
+            "is_placeholder": True,
+        },
+    )
+
     jpeg_bytes = _build_minimal_jpeg_with_exif()
     resp = client.post(
         "/reports",
@@ -169,6 +205,77 @@ def test_post_report_new_with_stubs_and_exif(client):
     detail = client.get(f"/tickets/{ticket['id']}").json()
     assert len(detail["reports"]) == 1
     assert detail["reports"][0]["exif"]["software"] == "TestCam 1.0"
+
+
+def test_real_seed_scenario_integration_with_p3_dedupe_and_photo_check(client, monkeypatch):
+    """Verify real P3 check_photo + find_duplicate collapses seed/scenario.json into 3 tickets."""
+    from pathlib import Path
+    from backend import dedupe as dedupe_module
+
+    if not Path("seed/scenario.json").is_file():
+        pytest.skip("seed/scenario.json only present after P3 merge")
+
+    def deterministic_classify(_bytes, note_en):
+        low = note_en.lower()
+        if "manhole" in low:
+            return {
+                "category": "open_manhole",
+                "severity": 5,
+                "danger": True,
+                "confidence": 0.95,
+                "reason": "Open manhole on roadway",
+            }
+        if "pothole" in low:
+            return {
+                "category": "pothole",
+                "severity": 3,
+                "danger": False,
+                "confidence": 0.9,
+                "reason": "Asphalt pothole",
+            }
+        return {
+            "category": "waterlogging",
+            "severity": 4,
+            "danger": False,
+            "confidence": 0.92,
+            "reason": "Flooded underpass",
+        }
+
+    # Resolve /uploads/... against the test's temp UPLOADS_DIR and stub vision judge deterministically.
+    def test_resolve_photo_bytes(record, url_keys):
+        for key in ("image_bytes", "photo_bytes"):
+            raw = record.get(key)
+            if isinstance(raw, (bytes, bytearray)) and len(raw) > 0:
+                return bytes(raw)
+        for url_key in url_keys:
+            url = str(record.get(url_key) or "").strip()
+            if url.startswith("/uploads/"):
+                cand = main_module.UPLOADS_DIR / Path(url).name
+                if cand.is_file():
+                    return cand.read_bytes()
+        return b""
+
+    monkeypatch.setattr(seed_module, "classify", deterministic_classify)
+    monkeypatch.setattr(dedupe_module, "_resolve_photo_bytes", test_resolve_photo_bytes)
+    monkeypatch.setattr(
+        dedupe_module,
+        "_call_llm_vision_judge",
+        lambda _a, _b: {
+            "same_issue": True,
+            "reason": "Both angles show the same flooded underpass.",
+        },
+    )
+    resp = client.post("/seed/scenario?use_cache=false")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["reports_processed"] == 27
+    # 25 flooded underpass reports merge into 1 ticket; pothole & open_manhole stay separate -> 3 tickets!
+    assert body["tickets_count"] == 3
+    tickets = client.get("/tickets").json()
+    assert tickets[0]["category"] == "open_manhole"
+    assert tickets[0]["danger"] is True
+    underpass = next(t for t in tickets if t["category"] == "waterlogging")
+    assert underpass["report_count"] == 25
 
 
 def test_post_report_merge_increments_count(client, monkeypatch):

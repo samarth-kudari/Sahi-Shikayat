@@ -555,6 +555,7 @@ def process_report(
         "note_en": effective_note_en,
         "photo_hash": photo_hash,
         "photo_url": photo_url,
+        "image_bytes": image_bytes,
     }
     try:
         dedupe_result = find_duplicate(new_report_payload, open_tickets_payload)
