@@ -1,0 +1,327 @@
+"""FastAPI application entrypoint for Sahi-Shikayat civic issue triage."""
+
+import json
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sqlmodel import Session, select
+
+from backend.models import (
+    Report,
+    Ticket,
+    create_db_and_tables,
+    get_session,
+    ticket_to_dict,
+    utcnow,
+)
+from backend.pipeline import (
+    CATEGORIES,
+    DANGER_CATEGORIES,
+    VALID_STATUSES,
+    compute_sla_hours,
+    process_report,
+    refresh_ticket_priority,
+)
+from backend.seed import reset_and_seed
+
+UPLOADS_DIR = Path("uploads")
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Ensure SQLite tables and upload folder exist before serving requests."""
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    create_db_and_tables()
+    yield
+
+
+app = FastAPI(
+    title="Sahi-Shikayat API",
+    description="Civic issue triage backend with fake-photo defence and deduplication.",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+
+
+class ReviewDecision(BaseModel):
+    """Officer decision payload for resolving a borderline review ticket."""
+
+    action: str  # "approve" | "merge" | "reject"
+    target_ticket_id: Optional[int] = None
+    category: Optional[str] = None
+    severity: Optional[int] = None
+    note: str = ""
+
+
+def _save_upload(upload: Optional[UploadFile], raw_bytes: bytes) -> str:
+    """Persist uploaded bytes under uploads/ with a collision-safe filename."""
+    if upload is None or not raw_bytes:
+        return ""
+    suffix = Path(upload.filename or "photo.jpg").suffix or ".jpg"
+    safe_suffix = "".join(ch for ch in suffix if ch.isalnum() or ch == ".")[:10] or ".jpg"
+    filename = f"{uuid.uuid4().hex}{safe_suffix}"
+    dest = UPLOADS_DIR / filename
+    dest.write_bytes(raw_bytes)
+    return f"/uploads/{filename}"
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/reports")
+async def create_report(
+    lat: float = Form(...),
+    lng: float = Form(...),
+    note: str = Form(""),
+    note_en: str = Form(""),
+    language: str = Form("en"),
+    ward: str = Form(""),
+    address_hint: str = Form(""),
+    photo: Optional[UploadFile] = File(default=None),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Accept a citizen complaint (GPS + note + optional photo) and run the triage pipeline."""
+    image_bytes = await photo.read() if photo is not None else b""
+    photo_url = _save_upload(photo, image_bytes)
+    return process_report(
+        session,
+        image_bytes=image_bytes,
+        photo_url=photo_url,
+        note=note,
+        note_en=note_en,
+        language=language,
+        lat=lat,
+        lng=lng,
+        ward=ward,
+        address_hint=address_hint,
+    )
+
+
+@app.get("/tickets")
+def list_tickets(
+    status: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    danger: Optional[bool] = Query(default=None),
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """Return tickets ordered by dynamic priority descending (danger jumps the queue)."""
+    stmt = select(Ticket)
+    if status:
+        stmt = stmt.where(Ticket.status == status)
+    if category:
+        stmt = stmt.where(Ticket.category == category)
+    if danger is not None:
+        stmt = stmt.where(Ticket.danger == danger)
+
+    tickets = session.exec(stmt).all()
+    now = utcnow()
+    for t in tickets:
+        refresh_ticket_priority(t, now=now)
+    tickets.sort(key=lambda t: t.priority, reverse=True)
+    return [ticket_to_dict(t) for t in tickets]
+
+
+@app.get("/tickets/{ticket_id}")
+def get_ticket(ticket_id: int, session: Session = Depends(get_session)) -> dict:
+    """Return a single ticket along with all linked citizen reports."""
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    refresh_ticket_priority(ticket)
+    reports = session.exec(
+        select(Report).where(Report.ticket_id == ticket_id).order_by(Report.created_at)
+    ).all()
+    return ticket_to_dict(ticket, reports=reports)
+
+
+@app.patch("/tickets/{ticket_id}")
+async def update_ticket(
+    ticket_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> dict:
+    """Update ticket status, resolution note, ward, or upload an after-resolution photo."""
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    content_type = request.headers.get("content-type", "")
+    after_photo: Optional[UploadFile] = None
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        data = {k: v for k, v in form.items() if not hasattr(v, "read")}
+        maybe_file = form.get("after_photo")
+        if maybe_file is not None and hasattr(maybe_file, "read"):
+            after_photo = maybe_file  # type: ignore[assignment]
+    else:
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+
+    if "status" in data and data["status"] is not None:
+        new_status = str(data["status"])
+        if new_status not in VALID_STATUSES:
+            raise HTTPException(status_code=400, detail=f"Invalid status: {new_status}")
+        ticket.status = new_status
+        if new_status == "resolved":
+            ticket.resolved_at = utcnow()
+            ticket.needs_review = False
+        elif new_status in {"open", "in_progress"}:
+            ticket.needs_review = False
+
+    if "resolution_note" in data and data["resolution_note"] is not None:
+        ticket.resolution_note = str(data["resolution_note"])
+
+    if "ward" in data and data["ward"] is not None:
+        ticket.ward = str(data["ward"])
+
+    if after_photo is not None:
+        raw_bytes = await after_photo.read()
+        saved_url = _save_upload(after_photo, raw_bytes)
+        if saved_url:
+            ticket.after_photo_url = saved_url
+
+    ticket.updated_at = utcnow()
+    refresh_ticket_priority(ticket)
+    session.add(ticket)
+    session.commit()
+    session.refresh(ticket)
+    return ticket_to_dict(ticket)
+
+
+@app.get("/review-queue")
+def get_review_queue(session: Session = Depends(get_session)) -> list[dict]:
+    """Return tickets needing human review or carrying soft fake-photo flags."""
+    tickets = session.exec(select(Ticket)).all()
+    reports = session.exec(select(Report)).all()
+
+    reports_by_ticket: dict[int, list[Report]] = {}
+    flagged_ticket_ids: set[int] = set()
+    for r in reports:
+        if r.ticket_id is None:
+            continue
+        reports_by_ticket.setdefault(r.ticket_id, []).append(r)
+        try:
+            parsed_flags = json.loads(r.fake_flags_json or "[]")
+        except json.JSONDecodeError:
+            parsed_flags = []
+        if parsed_flags:
+            flagged_ticket_ids.add(r.ticket_id)
+
+    now = utcnow()
+    queued: list[Ticket] = []
+    for t in tickets:
+        if t.status == "rejected":
+            continue
+        if t.needs_review or t.status == "needs_review" or (t.id in flagged_ticket_ids):
+            refresh_ticket_priority(t, now=now)
+            queued.append(t)
+
+    queued.sort(key=lambda t: t.priority, reverse=True)
+    return [ticket_to_dict(t, reports=reports_by_ticket.get(t.id or -1, [])) for t in queued]
+
+
+@app.post("/review/{ticket_id}")
+def review_ticket(
+    ticket_id: int,
+    decision: ReviewDecision,
+    session: Session = Depends(get_session),
+) -> dict:
+    """Resolve a review-queue ticket by approving, merging into another ticket, or rejecting."""
+    ticket = session.get(Ticket, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    action = decision.action.lower().strip()
+    now = utcnow()
+
+    if action == "approve":
+        if decision.category:
+            cat = decision.category.lower()
+            if cat not in CATEGORIES:
+                raise HTTPException(status_code=400, detail=f"Invalid category: {cat}")
+            ticket.category = cat
+        if decision.severity is not None:
+            ticket.severity = max(1, min(5, decision.severity))
+        ticket.danger = ticket.danger or (ticket.category in DANGER_CATEGORIES)
+        ticket.sla_hours = compute_sla_hours(ticket.severity, ticket.danger)
+        ticket.status = "open"
+        ticket.needs_review = False
+        if decision.note:
+            ticket.resolution_note = decision.note
+        ticket.updated_at = now
+        refresh_ticket_priority(ticket, now=now)
+        session.add(ticket)
+        session.commit()
+        session.refresh(ticket)
+        return {"action": "approved", "ticket": ticket_to_dict(ticket)}
+
+    if action == "merge":
+        if decision.target_ticket_id is None:
+            raise HTTPException(status_code=400, detail="target_ticket_id is required to merge")
+        if decision.target_ticket_id == ticket_id:
+            raise HTTPException(status_code=400, detail="Cannot merge a ticket into itself")
+        target = session.get(Ticket, decision.target_ticket_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Target ticket not found")
+
+        linked_reports = session.exec(select(Report).where(Report.ticket_id == ticket_id)).all()
+        for r in linked_reports:
+            r.ticket_id = target.id
+            r.dedupe_decision = "merge"
+            session.add(r)
+
+        target.report_count += ticket.report_count
+        target.danger = target.danger or ticket.danger
+        target.severity = max(target.severity, ticket.severity)
+        target.sla_hours = compute_sla_hours(target.severity, target.danger)
+        target.updated_at = now
+        refresh_ticket_priority(target, now=now)
+        session.add(target)
+
+        # Delete the temporary duplicate shell ticket after moving its reports to target.
+        session.delete(ticket)
+        session.commit()
+        session.refresh(target)
+        return {"action": "merged", "ticket": ticket_to_dict(target)}
+
+    if action == "reject":
+        ticket.status = "rejected"
+        ticket.needs_review = False
+        ticket.resolution_note = decision.note or "Rejected during officer review."
+        ticket.updated_at = now
+        session.add(ticket)
+        session.commit()
+        session.refresh(ticket)
+        return {"action": "rejected", "ticket": ticket_to_dict(ticket)}
+
+    raise HTTPException(status_code=400, detail=f"Unsupported review action: {decision.action}")
+
+
+@app.post("/seed/reset")
+def seed_reset(session: Session = Depends(get_session)) -> dict:
+    """Reset SQLite tables and load starter demo tickets."""
+    return reset_and_seed(session)
