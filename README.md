@@ -56,4 +56,11 @@ curl http://localhost:8000/review-queue
 curl -X POST http://localhost:8000/review/3 \
   -H "Content-Type: application/json" \
   -d '{"action":"approve","note":"Verified pothole"}'
+
+# 9. Transcribe voice note (webm or wav, verbatim spoken language)
+curl -X POST http://localhost:8000/transcribe \
+  -F "audio=@voice_note.webm"
+
+# 10. Run demo scenario from seed/ through real pipeline (image-hash cached)
+curl -X POST http://localhost:8000/seed/scenario
 ```

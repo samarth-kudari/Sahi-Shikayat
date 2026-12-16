@@ -24,13 +24,16 @@ from backend.pipeline import (
     CATEGORIES,
     DANGER_CATEGORIES,
     VALID_STATUSES,
+    TranscriptionError,
     compute_sla_hours,
     process_report,
     refresh_ticket_priority,
+    transcribe_audio,
 )
-from backend.seed import reset_and_seed
+from backend.seed import load_seed_scenario, reset_and_seed
 
 UPLOADS_DIR = Path("uploads")
+SEED_DIR = Path("seed")
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -85,9 +88,34 @@ def _save_upload(upload: Optional[UploadFile], raw_bytes: bytes) -> str:
     return f"/uploads/{filename}"
 
 
+def _resolve_audio_mime(upload: UploadFile) -> str:
+    """Normalize uploaded audio MIME type to audio/webm or audio/wav, rejecting unsupported types."""
+    raw_ct = (upload.content_type or "").split(";")[0].strip().lower()
+    ext = Path(upload.filename or "").suffix.lower()
+    if raw_ct in {"audio/webm", "video/webm"} or ext == ".webm":
+        return "audio/webm"
+    if raw_ct in {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"} or ext == ".wav":
+        return "audio/wav"
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported audio format. Please upload a .webm or .wav recording.",
+    )
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/transcribe")
+async def transcribe_endpoint(audio: UploadFile = File(...)) -> dict:
+    """Transcribe a webm/wav voice note in its exact spoken language via Gemini."""
+    mime_type = _resolve_audio_mime(audio)
+    audio_bytes = await audio.read()
+    try:
+        return transcribe_audio(audio_bytes, mime_type)
+    except TranscriptionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
 @app.post("/reports")
@@ -327,3 +355,24 @@ def review_ticket(
 def seed_reset(session: Session = Depends(get_session)) -> dict:
     """Reset SQLite tables and load starter demo tickets."""
     return reset_and_seed(session)
+
+
+@app.post("/seed/scenario")
+def seed_scenario(
+    use_cache: bool = Query(default=True),
+    reset: bool = Query(default=True),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Run all reports from seed/ through the real pipeline, caching classify() by image hash."""
+    try:
+        return load_seed_scenario(
+            session,
+            seed_dir=SEED_DIR,
+            uploads_dir=UPLOADS_DIR,
+            use_cache=use_cache,
+            reset=reset,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

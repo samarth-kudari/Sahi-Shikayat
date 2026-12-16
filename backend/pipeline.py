@@ -2,10 +2,14 @@
 
 import io
 import json
+import os
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 import exifread
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 from sqlmodel import Session, select
 
 from backend.classifier import classify
@@ -60,6 +64,139 @@ def compute_priority(
 
 # Alias matching SPEC/prompt naming cleanly.
 compute_priority_score = compute_priority
+
+
+class TranscriptionError(Exception):
+    """Explicit transcription error carrying HTTP status code and user-friendly message."""
+
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    return text
+
+
+def transcribe_audio(audio_bytes: bytes, mime_type: str) -> dict:
+    """Transcribe audio verbatim in its spoken language via Gemini (no translation)."""
+    if not audio_bytes:
+        raise TranscriptionError(400, "Uploaded audio file is empty.")
+
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    model_name = os.getenv("LLM_MODEL", "").strip()
+    if not api_key:
+        raise TranscriptionError(
+            503,
+            "Voice transcription unavailable: LLM_API_KEY is not configured. Please type your note.",
+        )
+    if not model_name:
+        raise TranscriptionError(
+            503,
+            "Voice transcription unavailable: LLM_MODEL is not configured. Please type your note.",
+        )
+
+    prompt = (
+        "Transcribe this audio recording verbatim in the EXACT spoken language. "
+        "Do NOT translate it into English or any other language; keep the original spoken words and script. "
+        "Detect the spoken language as an ISO 639-1 code (e.g., en, hi, kn, ta, te, mr, bn). "
+        'Return valid JSON only with keys: {"transcript": "...", "language": "...", "language_name": "..."}.'
+    )
+
+    try:
+        client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(timeout=25_000),
+        )
+        response = client.models.generate_content(
+            model=model_name,
+            contents=[
+                prompt,
+                genai_types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+            ],
+            config=genai_types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.0,
+            ),
+        )
+    except genai_errors.APIError as exc:
+        err_text = str(exc)
+        if getattr(exc, "code", None) == 429 or "RESOURCE_EXHAUSTED" in err_text or "429" in err_text:
+            raise TranscriptionError(
+                429,
+                "Voice transcription rate-limited by Gemini API (429). Please type your note instead.",
+            ) from exc
+        if getattr(exc, "code", None) in (408, 504):
+            raise TranscriptionError(
+                504,
+                "Voice transcription timed out. Please type your note instead.",
+            ) from exc
+        raise TranscriptionError(
+            502,
+            f"Voice transcription failed ({err_text}). Please type your note instead.",
+        ) from exc
+    except TimeoutError as exc:
+        raise TranscriptionError(
+            504,
+            "Voice transcription timed out. Please type your note instead.",
+        ) from exc
+    except Exception as exc:
+        err_text = str(exc)
+        if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+            raise TranscriptionError(
+                429,
+                "Voice transcription rate-limited by Gemini API (429). Please type your note instead.",
+            ) from exc
+        raise TranscriptionError(
+            502,
+            f"Voice transcription failed ({err_text}). Please type your note instead.",
+        ) from exc
+
+    raw_text = _strip_json_fences(getattr(response, "text", "") or "")
+    if not raw_text:
+        raise TranscriptionError(
+            502,
+            "Gemini returned an empty transcription. Please type your note instead.",
+        )
+
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return {
+            "transcript": raw_text,
+            "language": "unknown",
+            "language_name": "Unknown",
+            "model": model_name,
+        }
+
+    if not isinstance(parsed, dict):
+        raise TranscriptionError(
+            502,
+            "Unexpected transcription format from Gemini. Please type your note instead.",
+        )
+
+    transcript = str(parsed.get("transcript") or "").strip()
+    if not transcript:
+        raise TranscriptionError(
+            502,
+            "No speech detected in audio. Please try again or type your note.",
+        )
+
+    return {
+        "transcript": transcript,
+        "language": str(parsed.get("language") or "unknown").strip().lower(),
+        "language_name": str(parsed.get("language_name") or "").strip(),
+        "model": model_name,
+    }
 
 
 def ticket_age_hours(created_at: datetime, now: Optional[datetime] = None) -> float:
@@ -195,6 +332,7 @@ def process_report(
     lng: float,
     ward: str = "",
     address_hint: str = "",
+    classifier_fn: Optional[Callable[[bytes, str], dict]] = None,
 ) -> dict:
     """Run EXIF extraction -> check_photo -> classify -> find_duplicate and persist Ticket + Report."""
     now = utcnow()
@@ -253,8 +391,9 @@ def process_report(
         decision_reasons.append(f"Soft photo signal [{flag['code']}]: {msg}")
 
     # 3. AI classification with strict category & danger enforcement.
+    active_classify = classifier_fn or classify
     try:
-        cls_result = classify(image_bytes, effective_note_en)
+        cls_result = active_classify(image_bytes, effective_note_en)
     except Exception as exc:
         pipeline_needs_review = True
         cls_result = {

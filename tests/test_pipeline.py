@@ -1,6 +1,8 @@
 """Deterministic unit and endpoint tests for the P1 backend pipeline."""
 
+import json
 import struct
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +11,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from backend import main as main_module
 from backend import pipeline as pipeline_module
+from backend import seed as seed_module
 from backend.models import get_session
 from backend.pipeline import compute_priority_score, compute_sla_due, compute_sla_hours, extract_exif_metadata
 
@@ -298,3 +301,167 @@ def test_review_queue_and_resolve(client):
     assert resolved["ticket"]["status"] == "open"
     assert resolved["ticket"]["needs_review"] is False
     assert resolved["ticket"]["sla_hours"] == 24
+
+
+def test_transcribe_validation_missing_env_rate_limit_and_success(client, monkeypatch):
+    # Unsupported format -> 400
+    bad_fmt = client.post(
+        "/transcribe",
+        files={"audio": ("note.txt", b"hello", "text/plain")},
+    )
+    assert bad_fmt.status_code == 400
+
+    # Missing env vars -> clear 503 for typed-text fallback
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    no_key = client.post(
+        "/transcribe",
+        files={"audio": ("voice.webm", b"fake-webm-bytes", "audio/webm")},
+    )
+    assert no_key.status_code == 503
+    assert "LLM_API_KEY" in no_key.json()["detail"]
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL", "gemini-test-model")
+
+    captured = {}
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            captured["model"] = model
+            captured["contents"] = contents
+            captured["config"] = config
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "transcript": "यहां बहुत पानी भर गया है",
+                        "language": "hi",
+                        "language_name": "Hindi",
+                    }
+                )
+            )
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(pipeline_module.genai, "Client", FakeClient)
+    ok_resp = client.post(
+        "/transcribe",
+        files={"audio": ("voice.wav", b"RIFF0000WAVE", "audio/wav")},
+    )
+    assert ok_resp.status_code == 200
+    body = ok_resp.json()
+    assert body["transcript"] == "यहां बहुत पानी भर गया है"
+    assert body["language"] == "hi"
+    assert body["model"] == "gemini-test-model"
+    assert captured["model"] == "gemini-test-model"
+
+    # Rate limit (429) -> clear 429 error so frontend falls back to typing
+    class RateLimitModels:
+        def generate_content(self, **_kwargs):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    class RateLimitClient:
+        def __init__(self, **_kwargs):
+            self.models = RateLimitModels()
+
+    monkeypatch.setattr(pipeline_module.genai, "Client", RateLimitClient)
+    rl_resp = client.post(
+        "/transcribe",
+        files={"audio": ("voice.webm", b"fake-webm", "audio/webm")},
+    )
+    assert rl_resp.status_code == 429
+    assert "rate-limited" in rl_resp.json()["detail"].lower()
+
+
+def test_seed_scenario_missing_and_image_hash_cache(client, tmp_path, monkeypatch):
+    # Missing seed/ folder -> honest 404
+    missing_dir = tmp_path / "no_seed"
+    monkeypatch.setattr(main_module, "SEED_DIR", missing_dir)
+    missing_resp = client.post("/seed/scenario")
+    assert missing_resp.status_code == 404
+
+    # Build a 27-report demo scenario in a temp seed/ folder
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(main_module, "SEED_DIR", seed_dir)
+
+    manifest = []
+    for i in range(25):
+        img_name = f"underpass_{i}.jpg"
+        (seed_dir / img_name).write_bytes(f"flooded-angle-{i}".encode("utf-8"))
+        manifest.append(
+            {
+                "photo": img_name,
+                "lat": 12.9752 + i * 0.00001,
+                "lng": 77.6012,
+                "note": "Underpass flooded",
+                "note_en": "Underpass flooded",
+                "language": "en",
+                "ward": "Ward 110",
+            }
+        )
+
+    # Reused internet photo (exact same bytes as underpass_0.jpg) + open manhole 300 m away
+    (seed_dir / "reused.jpg").write_bytes(b"flooded-angle-0")
+    manifest.append(
+        {
+            "photo": "reused.jpg",
+            "lat": 12.9752,
+            "lng": 77.6012,
+            "note": "Flooded road",
+            "note_en": "Flooded road",
+            "language": "en",
+        }
+    )
+    (seed_dir / "manhole.jpg").write_bytes(b"open-manhole-photo")
+    manifest.append(
+        {
+            "photo": "manhole.jpg",
+            "lat": 12.9779,
+            "lng": 77.6012,
+            "note": "Open manhole 300m away",
+            "note_en": "Open manhole 300m away",
+            "language": "en",
+        }
+    )
+    (seed_dir / "scenario.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    classify_calls = {"count": 0}
+
+    def fake_real_classify(_bytes, note_en):
+        classify_calls["count"] += 1
+        if "manhole" in note_en.lower():
+            return {
+                "category": "open_manhole",
+                "severity": 5,
+                "danger": True,
+                "confidence": 0.96,
+                "reason": "Open manhole",
+            }
+        return {
+            "category": "waterlogging",
+            "severity": 4,
+            "danger": False,
+            "confidence": 0.90,
+            "reason": "Flooded underpass",
+        }
+
+    monkeypatch.setattr(seed_module, "classify", fake_real_classify)
+
+    # First run: 26 unique image hashes (underpass_0..24 + manhole; reused.jpg hits cache!)
+    first_run = client.post("/seed/scenario")
+    assert first_run.status_code == 200
+    body1 = first_run.json()
+    assert body1["reports_processed"] == 27
+    assert body1["cache_hits"] == 1
+    assert classify_calls["count"] == 26
+
+    # Second run: all 27 reports hit the image-hash cache (0 new classify calls)
+    second_run = client.post("/seed/scenario")
+    assert second_run.status_code == 200
+    body2 = second_run.json()
+    assert body2["reports_processed"] == 27
+    assert body2["cache_hits"] == 27
+    assert classify_calls["count"] == 26
