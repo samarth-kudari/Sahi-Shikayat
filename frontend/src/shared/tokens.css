@@ -1,0 +1,534 @@
+:root {
+  /* Core Design Tokens */
+  --ground: #F6F5F1;
+  --card: #FFFFFF;
+  --ink: #14202B;
+  --muted: #4B5A68;
+  --border: #E2DFD7;
+  --border-strong: #C9C3B8;
+
+  /* Semantic Palette — Red reserved strictly for danger, breached SLA, fake flags, reject */
+  --teal: #0B6B5A;
+  --teal-hover: #085446;
+  --teal-tint: #E6F2EF;
+
+  --amber: #B45309;
+  --warn-tint: #FFF1D6;
+
+  --danger: #B3261E;
+  --danger-hover: #911E17;
+  --danger-tint: #FCE8E6;
+
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --shadow-card: 0 2px 10px rgba(20, 32, 43, 0.05);
+  --shadow-elevated: 0 10px 26px rgba(20, 32, 43, 0.12);
+
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--ground);
+  color: var(--ink);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--teal);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Minimum 44px touch targets & clean interaction */
+.btn,
+.nav-link-btn,
+.lang-toggle-btn,
+.chip-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.btn:active:not(:disabled),
+.nav-link-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-teal {
+  background: var(--teal);
+  color: #FFFFFF;
+}
+
+.btn-teal:hover:not(:disabled) {
+  background: var(--teal-hover);
+}
+
+.btn-outline {
+  background: var(--card);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.btn-outline:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: #FAF9F6;
+}
+
+.btn-amber {
+  background: var(--warn-tint);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: var(--amber);
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #FFFFFF;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Chips & Severity Segments (never colour alone) */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  border: 1px solid var(--border);
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.chip-teal {
+  background: var(--teal-tint);
+  border-color: rgba(11, 107, 90, 0.3);
+  color: var(--teal);
+}
+
+.chip-amber {
+  background: var(--warn-tint);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: var(--amber);
+}
+
+.chip-danger {
+  background: var(--danger-tint);
+  border-color: rgba(179, 38, 30, 0.38);
+  color: var(--danger);
+}
+
+.severity-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.severity-segments {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.severity-seg {
+  width: 16px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.severity-seg.is-filled {
+  background: var(--teal);
+}
+
+.severity-seg.is-amber {
+  background: var(--amber);
+}
+
+.severity-seg.is-danger {
+  background: var(--danger);
+}
+
+.severity-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Shared Language Toggle */
+.lang-toggle {
+  display: inline-flex;
+  background: rgba(20, 32, 43, 0.08);
+  padding: 2px;
+  border-radius: 999px;
+}
+
+.lang-toggle-btn {
+  min-height: 36px;
+  min-width: 44px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: transparent;
+  color: inherit;
+}
+
+.lang-toggle-btn.is-active {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(20, 32, 43, 0.14);
+}
+
+/* Alerts */
+.alert {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.alert-warn {
+  background: var(--warn-tint);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: #6B3105;
+}
+
+.alert-danger {
+  background: var(--danger-tint);
+  border-color: rgba(179, 38, 30, 0.35);
+  color: var(--danger);
+}
+
+.alert-teal {
+  background: var(--teal-tint);
+  border-color: rgba(11, 107, 90, 0.3);
+  color: var(--teal);
+}
+
+/* Skeleton Loader */
+.skeleton-block {
+  height: 74px;
+  border-radius: var(--radius-control);
+  background: #EAE7DF;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-block {
+    background: linear-gradient(90deg, #EAE7DF 25%, #F6F5F1 50%, #EAE7DF 75%);
+    background-size: 200% 100%;
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Citizen Layout — Mobile-First (390px baseline) */
+.citizen-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+}
+
+.citizen-topbar {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 800;
+}
+
+.citizen-topbar-inner {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--teal);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.brand-sub {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.citizen-main {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 14px;
+  display: grid;
+  gap: 14px;
+}
+
+.citizen-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 800;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+  gap: 8px;
+}
+
+.citizen-nav-btn {
+  min-height: 48px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.citizen-nav-btn.is-active {
+  background: var(--teal-tint);
+  border-color: rgba(11, 107, 90, 0.25);
+  color: var(--teal);
+}
+
+/* Officer Layout — Desktop-First (900px+, works on tablet) */
+.officer-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.officer-rail {
+  background: var(--ink);
+  color: #FFFFFF;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.officer-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.officer-rail-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.officer-rail-sub {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #9FB3C8;
+}
+
+.officer-rail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.officer-rail-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #E2E8F0;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.officer-rail-btn.is-active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #FFFFFF;
+}
+
+.officer-content {
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+@media (min-width: 900px) {
+  .officer-shell {
+    grid-template-columns: 260px 1fr;
+  }
+
+  .officer-rail {
+    min-height: 100dvh;
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
+
+  .officer-rail-nav {
+    flex-direction: column;
+  }
+
+  .officer-content {
+    padding: 24px 28px;
+  }
+}
+
+/* Officer PIN Gate */
+.pin-gate-wrap {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.pin-gate-card {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  gap: 14px;
+}
+
+.pin-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--card);
+}
