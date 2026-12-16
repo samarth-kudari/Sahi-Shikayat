@@ -170,10 +170,25 @@ def _compute_backoff(
     return base_delay_s * (2**attempt)
 
 
-def generate_json_from_image(
-    image_bytes: bytes,
-    mime_type: str,
-    prompt: str,
+def _resolve_client_and_model(
+    *,
+    timeout_s: float,
+    client: Any | None,
+) -> tuple[Any, str]:
+    """Load model name and build a GenAI client when one is not injected."""
+    if client is None:
+        api_key, model = load_llm_config()
+        return _build_client(api_key=api_key, timeout_s=timeout_s), model
+
+    _load_env_file()
+    model = os.getenv("LLM_MODEL", "").strip()
+    if not model:
+        raise LLMConfigError("Missing required environment variable: LLM_MODEL.")
+    return client, model
+
+
+def _generate_json_contents(
+    contents: list[Any] | str,
     *,
     timeout_s: float = 20.0,
     max_retries: int = 2,
@@ -184,31 +199,11 @@ def generate_json_from_image(
     client: Any | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """Send image bytes and prompt to Gemini in JSON mode and return a parsed dict.
-
-    Retries up to `max_retries` times (default 2 retries = 3 total attempts) on
-    timeouts, 429 rate limits (with longer/Retry-After backoff), 5xx errors,
-    network errors, and malformed JSON responses. Raises a specific LLMError subclass
-    on failure instead of swallowing errors.
-    """
-    if not image_bytes:
-        raise ValueError("image_bytes must be non-empty.")
-    if not mime_type or "/" not in mime_type:
-        raise ValueError(f"Invalid mime_type: {mime_type!r}")
-    if not prompt or not prompt.strip():
-        raise ValueError("prompt must be non-empty.")
-
-    # Resolve model (and API key when creating the real client) from .env.
-    if client is None:
-        api_key, model = load_llm_config()
-        client = _build_client(api_key=api_key, timeout_s=timeout_s)
-    else:
-        _load_env_file()
-        model = os.getenv("LLM_MODEL", "").strip()
-        if not model:
-            raise LLMConfigError(
-                "Missing required environment variable: LLM_MODEL."
-            )
+    """Execute a Gemini JSON-mode call with explicit timeout, 2 retries, and 429 cooldown."""
+    resolved_client, model = _resolve_client_and_model(
+        timeout_s=timeout_s,
+        client=client,
+    )
 
     config_kwargs: dict[str, Any] = {
         "response_mime_type": "application/json",
@@ -218,15 +213,12 @@ def generate_json_from_image(
         config_kwargs["response_schema"] = response_schema
     config = types.GenerateContentConfig(**config_kwargs)
 
-    image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-    contents = [prompt, image_part]
-
     last_error: LLMError | None = None
     total_attempts = max(1, 1 + max_retries)
 
     for attempt in range(total_attempts):
         try:
-            response = client.models.generate_content(
+            response = resolved_client.models.generate_content(
                 model=model,
                 contents=contents,
                 config=config,
@@ -289,7 +281,8 @@ def generate_json_from_image(
         except Exception as exc:
             if _is_timeout_exception(exc):
                 last_error = LLMTimeoutError(
-                    f"Gemini request timed out after {timeout_s:.1f}s: {exc}"
+                    f"Gemini API responded slowly and timed out after {timeout_s:.1f}s "
+                    f"({total_attempts} attempt(s)): {exc}"
                 )
             elif isinstance(exc, httpx.HTTPError):
                 last_error = LLMError(f"Network error calling Gemini: {exc}")
@@ -317,3 +310,68 @@ def generate_json_from_image(
 
     # Defensive fallback; loop above always returns or raises on the final attempt.
     raise last_error or LLMError("Gemini call failed for an unknown reason.")
+
+
+def generate_json_from_image(
+    image_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    *,
+    timeout_s: float = 20.0,
+    max_retries: int = 2,
+    base_delay_s: float = 1.0,
+    rate_limit_delay_s: float = 3.0,
+    temperature: float = 0.1,
+    response_schema: Any = None,
+    client: Any | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Send image bytes and prompt to Gemini in JSON mode and return a parsed dict."""
+    if not image_bytes:
+        raise ValueError("image_bytes must be non-empty.")
+    if not mime_type or "/" not in mime_type:
+        raise ValueError(f"Invalid mime_type: {mime_type!r}")
+    if not prompt or not prompt.strip():
+        raise ValueError("prompt must be non-empty.")
+
+    image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+    return _generate_json_contents(
+        [prompt, image_part],
+        timeout_s=timeout_s,
+        max_retries=max_retries,
+        base_delay_s=base_delay_s,
+        rate_limit_delay_s=rate_limit_delay_s,
+        temperature=temperature,
+        response_schema=response_schema,
+        client=client,
+        sleep_fn=sleep_fn,
+    )
+
+
+def generate_json_from_text(
+    prompt: str,
+    *,
+    timeout_s: float = 15.0,
+    max_retries: int = 2,
+    base_delay_s: float = 1.0,
+    rate_limit_delay_s: float = 3.0,
+    temperature: float = 0.0,
+    response_schema: Any = None,
+    client: Any | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Send a text prompt to Gemini in JSON mode (e.g., language detect + translate)."""
+    if not prompt or not prompt.strip():
+        raise ValueError("prompt must be non-empty.")
+
+    return _generate_json_contents(
+        prompt,
+        timeout_s=timeout_s,
+        max_retries=max_retries,
+        base_delay_s=base_delay_s,
+        rate_limit_delay_s=rate_limit_delay_s,
+        temperature=temperature,
+        response_schema=response_schema,
+        client=client,
+        sleep_fn=sleep_fn,
+    )

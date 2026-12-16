@@ -16,7 +16,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.classifier import VALID_CATEGORIES, classify  # noqa: E402
+from backend.classifier import (  # noqa: E402
+    VALID_CATEGORIES,
+    apply_danger_override,
+    classify,
+    clear_classification_cache,
+    get_classification_cache_size,
+    prepare_note,
+)
 from backend.llm import (  # noqa: E402
     LLMConfigError,
     LLMError,
@@ -24,13 +31,26 @@ from backend.llm import (  # noqa: E402
     LLMResponseError,
     LLMTimeoutError,
     generate_json_from_image,
+    generate_json_from_text,
 )
 from eval.run_folder import evaluate_folder  # noqa: E402
 
 
-def _make_image_bytes(fmt: str = "JPEG", size: tuple[int, int] = (16, 16)) -> bytes:
+@pytest.fixture(autouse=True)
+def _reset_cache():
+    """Keep SHA-256 cache isolated between tests."""
+    clear_classification_cache()
+    yield
+    clear_classification_cache()
+
+
+def _make_image_bytes(
+    fmt: str = "JPEG",
+    size: tuple[int, int] = (16, 16),
+    color: tuple[int, int, int] = (120, 80, 40),
+) -> bytes:
     buf = io.BytesIO()
-    Image.new("RGB", size, color=(120, 80, 40)).save(buf, format=fmt)
+    Image.new("RGB", size, color=color).save(buf, format=fmt)
     return buf.getvalue()
 
 
@@ -39,7 +59,7 @@ class _FakeModels:
         self.outcomes = list(outcomes)
         self.calls: list[dict] = []
 
-    def generate_content(self, *, model: str, contents: list, config: object):
+    def generate_content(self, *, model: str, contents: object, config: object):
         self.calls.append({"model": model, "contents": contents, "config": config})
         if not self.outcomes:
             raise AssertionError("No fake outcomes remaining.")
@@ -90,24 +110,37 @@ def test_llm_happy_path_parses_json_and_fences(monkeypatch: pytest.MonkeyPatch):
     assert client.models.calls[0]["config"].response_mime_type == "application/json"
 
 
-def test_llm_retries_twice_on_timeout_then_raises(monkeypatch: pytest.MonkeyPatch):
+def test_llm_text_mode_parses_json(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("LLM_MODEL", "gemini-test-model")
+    client = _FakeClient([json.dumps({"language": "hi", "note_en": "Open manhole near gate"})])
+
+    result = generate_json_from_text("Translate note", client=client)
+    assert result == {"language": "hi", "note_en": "Open manhole near gate"}
+
+
+def test_llm_retries_twice_on_timeout_with_clear_slow_api_message(
+    monkeypatch: pytest.MonkeyPatch,
+):
     monkeypatch.setenv("LLM_MODEL", "gemini-test-model")
     sleeps: list[float] = []
     client = _FakeClient(
         [TimeoutError("read timed out"), TimeoutError("read timed out"), TimeoutError("read timed out")]
     )
 
-    with pytest.raises(LLMTimeoutError):
+    with pytest.raises(LLMTimeoutError) as exc_info:
         generate_json_from_image(
             b"img-bytes",
             "image/jpeg",
             "Inspect this",
+            timeout_s=12.0,
             max_retries=2,
             base_delay_s=1.0,
             client=client,
             sleep_fn=sleeps.append,
         )
 
+    assert "slowly" in str(exc_info.value).lower()
+    assert "12.0s" in str(exc_info.value)
     assert len(client.models.calls) == 3
     assert sleeps == [1.0, 2.0]
 
@@ -193,31 +226,149 @@ def test_llm_bad_json_retries_and_raises_response_error(monkeypatch: pytest.Monk
     assert sleeps == [0.5, 1.0]
 
 
-def test_classify_enforces_danger_for_open_manhole_and_live_wire():
+def test_classify_enforces_danger_and_min_severity_4_for_danger_categories():
     img = _make_image_bytes("JPEG")
     for category in ("open_manhole", "live_wire"):
         res = classify(
             img,
             "dangerous street spot",
+            use_cache=False,
             llm_fn=lambda *_args, cat=category: {
                 "category": cat,
-                "severity": 5,
-                "danger": False,  # Intentionally wrong from LLM to test deterministic guard.
+                "severity": 2,  # Deliberately under-scored to test deterministic override.
+                "danger": False,
                 "confidence": 0.91,
                 "reason": f"Visible {cat} hazard on public road.",
             },
         )
         assert res["category"] == category
         assert res["danger"] is True
-        assert res["severity"] == 5
+        assert res["severity"] >= 4
         assert res["needs_review"] is False
 
 
-def test_classify_non_civic_unclear_clamps_severity_and_flags_review():
+@pytest.mark.parametrize(
+    "hazard_note",
+    [
+        "Missing manhole near school gate",
+        "Open drain cover on main road",
+        "Naked wire hanging near bus stop",
+        "Water puddle has electric current and sparking",
+        "सड़क पर खुला मैनहोल है और चिंगारी निकल रही है",
+        "नंगा तार नीचे गिरा है करंट लग सकता है",
+        "Yahan khula manhole hai aur bijli ka nanga taar latak raha hai",
+        "Pole se chingari aur karant aa raha hai",
+        "रस्त्यावर उघडे मॅनहोल आहे आणि विजेची तार तुटलेली आहे",
+        "खांबावर ठिणगी पडत आहे",
+    ],
+)
+def test_danger_override_multilingual_keywords(hazard_note: str):
+    base = {
+        "category": "pothole",
+        "severity": 2,
+        "danger": False,
+        "confidence": 0.85,
+        "reason": "Road hazard visible.",
+        "needs_review": False,
+    }
+    overridden = apply_danger_override(base, note=hazard_note, note_en=hazard_note)
+    assert overridden["danger"] is True
+    assert overridden["severity"] >= 4
+    assert "Danger override" in overridden["reason"]
+
+
+def test_danger_override_avoids_false_positives():
+    base = {
+        "category": "pothole",
+        "severity": 2,
+        "danger": False,
+        "confidence": 0.85,
+        "reason": "Small road pothole.",
+        "needs_review": False,
+    }
+    safe = apply_danger_override(
+        base,
+        note="Currently blocking lane, sparkling clean curb nearby",
+        note_en="Currently blocking lane, sparkling clean curb nearby",
+    )
+    assert safe["danger"] is False
+    assert safe["severity"] == 2
+
+
+def test_note_handling_detects_and_translates_preserving_original():
+    english = prepare_note("Large pothole near railway station")
+    assert english["language"] == "en"
+    assert english["note"] == "Large pothole near railway station"
+    assert english["note_en"] == "Large pothole near railway station"
+    assert english["translated"] is False
+
+    hindi_raw = "यहाँ सड़क पर खुला मैनहोल है"
+    hindi = prepare_note(
+        hindi_raw,
+        text_llm_fn=lambda _p: {
+            "language": "hi",
+            "note_en": "There is an open manhole on the road here",
+        },
+    )
+    assert hindi["language"] == "hi"
+    assert hindi["note"] == hindi_raw
+    assert hindi["note_en"] == "There is an open manhole on the road here"
+    assert hindi["translated"] is True
+    assert hindi["needs_review"] is False
+
+
+def test_note_translation_failure_keeps_original_and_flags_review():
+    raw = "येथे उघडी गटार आहे"
+    failed = prepare_note(
+        raw,
+        text_llm_fn=lambda _p: (_ for _ in ()).throw(LLMTimeoutError("slow API")),
+    )
+    assert failed["note"] == raw
+    assert failed["note_en"] == raw
+    assert failed["language"] == "unknown"
+    assert failed["needs_review"] is True
+
+
+def test_classify_confidence_below_0_6_flags_needs_review_with_reason():
+    img = _make_image_bytes("JPEG")
+    below = classify(
+        img,
+        "dim light",
+        use_cache=False,
+        llm_fn=lambda *_args: {
+            "category": "streetlight",
+            "severity": 2,
+            "danger": False,
+            "confidence": 0.59,
+            "reason": "Streetlight looks unlit in low light.",
+        },
+    )
+    assert below["category"] == "streetlight"
+    assert below["needs_review"] is True
+    assert "0.60" in below["reason"]
+
+    at_threshold = classify(
+        img,
+        "dim light",
+        use_cache=False,
+        llm_fn=lambda *_args: {
+            "category": "streetlight",
+            "severity": 2,
+            "danger": False,
+            "confidence": 0.60,
+            "reason": "Broken streetlight pole near crossing.",
+        },
+    )
+    assert at_threshold["category"] == "streetlight"
+    assert at_threshold["needs_review"] is False
+
+
+def test_classify_non_civic_unclear_and_bounds():
     img = _make_image_bytes("PNG")
-    res = classify(
+    unclear = classify(
         img,
         "",
+        use_cache=False,
         llm_fn=lambda *_args: {
             "category": "unclear",
             "severity": 4,
@@ -226,17 +377,15 @@ def test_classify_non_civic_unclear_clamps_severity_and_flags_review():
             "reason": "This looks like an indoor selfie, not a civic issue.",
         },
     )
-    assert res["category"] == "unclear"
-    assert res["severity"] == 1
-    assert res["danger"] is False
-    assert res["needs_review"] is True
+    assert unclear["category"] == "unclear"
+    assert unclear["severity"] == 1
+    assert unclear["danger"] is False
+    assert unclear["needs_review"] is True
 
-
-def test_classify_clamps_bounds_and_unknown_category():
-    img = _make_image_bytes("JPEG")
-    res = classify(
+    clamped = classify(
         img,
         "messy corner",
+        use_cache=False,
         llm_fn=lambda *_args: {
             "category": "alien_invasion",
             "severity": 99,
@@ -245,46 +394,56 @@ def test_classify_clamps_bounds_and_unknown_category():
             "reason": "Line one\nLine two",
         },
     )
-    assert res["category"] in VALID_CATEGORIES
-    assert res["category"] == "unclear"
-    assert res["severity"] == 1
-    assert res["confidence"] == 1.0
-    assert "\n" not in res["reason"]
-    assert res["needs_review"] is True
+    assert clamped["category"] in VALID_CATEGORIES
+    assert clamped["category"] == "unclear"
+    assert clamped["severity"] == 1
+    assert clamped["confidence"] == 1.0
+    assert "\n" not in clamped["reason"]
+    assert clamped["needs_review"] is True
 
 
-def test_classify_low_confidence_downgrades_or_flags_review():
-    img = _make_image_bytes("JPEG")
-    mid = classify(
-        img,
-        "dim light",
-        llm_fn=lambda *_args: {
-            "category": "streetlight",
-            "severity": 2,
-            "danger": False,
-            "confidence": 0.48,
-            "reason": "Streetlight looks unlit in low light.",
-        },
-    )
-    assert mid["category"] == "streetlight"
-    assert mid["needs_review"] is True
+def test_classify_sha256_cache_hits_and_never_caches_failures():
+    img = _make_image_bytes("JPEG", color=(10, 20, 30))
+    calls = 0
 
-    too_low = classify(
-        img,
-        "blurry",
-        llm_fn=lambda *_args: {
-            "category": "pothole",
+    def _failing_then_ok(_data: bytes, _mime: str, _prompt: str):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise LLMRateLimitError("429 quota exhausted")
+        return {
+            "category": "garbage",
             "severity": 3,
             "danger": False,
-            "confidence": 0.25,
-            "reason": "Image is too blurry to verify road surface.",
-        },
-    )
-    assert too_low["category"] == "unclear"
-    assert too_low["needs_review"] is True
+            "confidence": 0.88,
+            "reason": "Overflowing roadside garbage pile.",
+        }
+
+    # First call fails: must NOT invent results and must NOT cache the failure.
+    err_res = classify(img, "roadside trash", llm_fn=_failing_then_ok)
+    assert err_res["category"] == "unclear"
+    assert err_res["needs_review"] is True
+    assert err_res["cached"] is False
+    assert "429" in err_res["reason"]
+    assert get_classification_cache_size() == 0
+
+    # Second call succeeds and populates SHA-256 cache.
+    ok_res = classify(img, "roadside trash", llm_fn=_failing_then_ok)
+    assert ok_res["category"] == "garbage"
+    assert ok_res["cached"] is False
+    assert calls == 2
+    assert get_classification_cache_size() == 1
+
+    # Third call on identical image hits SHA-256 cache without calling LLM,
+    # while still running deterministic danger override for the current note.
+    cached_res = classify(img, "naked wire sparking here", llm_fn=_failing_then_ok)
+    assert calls == 2
+    assert cached_res["cached"] is True
+    assert cached_res["danger"] is True
+    assert cached_res["severity"] >= 4
 
 
-def test_classify_corrupt_image_and_llm_error_never_crash():
+def test_classify_corrupt_image_and_bmp_conversion():
     called = False
 
     def _should_not_run(*_args):
@@ -297,17 +456,6 @@ def test_classify_corrupt_image_and_llm_error_never_crash():
     assert bad["category"] == "unclear"
     assert bad["needs_review"] is True
 
-    def _raise_429(*_args):
-        raise LLMRateLimitError("429 quota exhausted")
-
-    rate_limited = classify(_make_image_bytes("JPEG"), "road flooded", llm_fn=_raise_429)
-    assert rate_limited["category"] == "unclear"
-    assert rate_limited["danger"] is False
-    assert rate_limited["needs_review"] is True
-    assert "429" in rate_limited["reason"]
-
-
-def test_classify_converts_bmp_to_png():
     seen_mimes: list[str] = []
 
     def _fake_llm(_data: bytes, mime: str, _prompt: str):
