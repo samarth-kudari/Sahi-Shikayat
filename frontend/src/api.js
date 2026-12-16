@@ -290,20 +290,27 @@ function formatDurationMinutes(totalMinutes) {
 /**
  * Compute human-readable SLA countdown or overdue text from ticket.sla_deadline.
  */
-export function formatSlaRemaining(slaDeadlineIso, status, nowMs = Date.now()) {
+export function formatSlaRemaining(slaDeadlineIso, status, nowMs = Date.now(), lang = "en") {
+  const isHi = lang === "hi";
   if (status === "resolved") {
-    return { label: "Resolved", overdue: false };
+    return { label: isHi ? "सुलझाया गया" : "Resolved", overdue: false };
   }
   const deadlineMs = Date.parse(slaDeadlineIso || "");
   if (!Number.isFinite(deadlineMs)) {
-    return { label: "SLA unavailable", overdue: false };
+    return { label: isHi ? "SLA उपलब्ध नहीं" : "SLA unavailable", overdue: false };
   }
   const diffMs = deadlineMs - nowMs;
   const formatted = formatDurationMinutes(Math.abs(diffMs) / 60000);
   if (diffMs <= 0) {
-    return { label: `Overdue by ${formatted}`, overdue: true };
+    return {
+      label: isHi ? `${formatted} से अधिक समय` : `Overdue by ${formatted}`,
+      overdue: true,
+    };
   }
-  return { label: `${formatted} left`, overdue: false };
+  return {
+    label: isHi ? `${formatted} शेष` : `${formatted} left`,
+    overdue: false,
+  };
 }
 
 /**
@@ -496,4 +503,33 @@ export async function submitReviewDecision(
     REQUEST_TIMEOUT_MS,
     fetchImpl
   );
+}
+
+/**
+ * Trigger the backend demo scenario seeder via POST /seed/scenario.
+ */
+export async function runDemoScenario({ baseUrl, fetchImpl = fetch } = {}) {
+  return fetchWithTimeout(
+    `${getApiBaseUrl(baseUrl)}/seed/scenario`,
+    { method: "POST" },
+    REQUEST_TIMEOUT_MS,
+    fetchImpl
+  );
+}
+
+/**
+ * Aggregate total citizen reports vs merged tickets for the compression counter.
+ */
+export function computeDedupStats(tickets) {
+  if (!Array.isArray(tickets) || tickets.length === 0) {
+    return { totalReports: 0, totalTickets: 0 };
+  }
+  const totalReports = tickets.reduce((sum, ticket) => {
+    const count = Number(ticket?.report_count ?? 1);
+    return sum + (Number.isFinite(count) && count > 0 ? count : 1);
+  }, 0);
+  return {
+    totalReports,
+    totalTickets: tickets.length,
+  };
 }

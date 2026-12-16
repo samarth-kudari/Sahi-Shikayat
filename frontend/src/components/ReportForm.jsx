@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { submitReport, transcribeAudio } from "../api";
+import { getText } from "../i18n";
 
 // Choose a MediaRecorder MIME type supported by the current mobile/desktop browser.
 function pickSupportedAudioMime() {
@@ -15,14 +16,16 @@ function pickSupportedAudioMime() {
  * Screen 1: Mobile-first Citizen Issue Report Form.
  * Captures photo + auto GPS + multilingual text or voice note -> POST /reports.
  */
-export default function ReportForm({ onSuccess }) {
+export default function ReportForm({ lang = "en", onSuccess }) {
+  const t = getText(lang);
+  const tr = t.report;
+
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState("");
 
   // GPS state: "loading" | "ready" | "denied" | "unavailable" | "error"
   const [gpsStatus, setGpsStatus] = useState("loading");
   const [gpsCoords, setGpsCoords] = useState({ lat: null, lng: null, accuracy: null });
-  const [gpsMessage, setGpsMessage] = useState("Detecting your location...");
   const [manualOpen, setManualOpen] = useState(false);
   const [manualLat, setManualLat] = useState("");
   const [manualLng, setManualLng] = useState("");
@@ -49,13 +52,11 @@ export default function ReportForm({ onSuccess }) {
   const captureGps = () => {
     if (!("geolocation" in navigator)) {
       setGpsStatus("unavailable");
-      setGpsMessage("Browser geolocation is not supported on this device.");
       setManualOpen(true);
       return;
     }
 
     setGpsStatus("loading");
-    setGpsMessage("Capturing GPS coordinates...");
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -66,20 +67,14 @@ export default function ReportForm({ onSuccess }) {
           accuracy: Math.round(accuracy),
         });
         setGpsStatus("ready");
-        setGpsMessage("GPS locked");
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
           setGpsStatus("denied");
-          setGpsMessage(
-            "Location permission was denied. Enable location access and tap Retry GPS, or enter coordinates manually."
-          );
         } else if (err.code === err.TIMEOUT) {
-          setGpsStatus("error");
-          setGpsMessage("GPS timed out. Move to an open area and tap Retry GPS.");
+          setGpsStatus("timeout");
         } else {
           setGpsStatus("error");
-          setGpsMessage("Could not determine location. Tap Retry GPS or enter manually.");
         }
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
@@ -90,7 +85,6 @@ export default function ReportForm({ onSuccess }) {
     captureGps();
   }, []);
 
-  // Clean up object URLs and active audio streams on unmount.
   useEffect(() => {
     return () => {
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
@@ -133,7 +127,7 @@ export default function ReportForm({ onSuccess }) {
   const startRecording = async () => {
     setVoiceError("");
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setVoiceError("Voice recording is not supported in this browser. Please type your note.");
+      setVoiceError(tr.micUnsupported);
       return;
     }
 
@@ -164,7 +158,7 @@ export default function ReportForm({ onSuccess }) {
         const audioBlob = new Blob(chunksRef.current, { type: actualMime });
 
         if (audioBlob.size === 0) {
-          setVoiceError("Recorded audio was empty. Please try speaking again.");
+          setVoiceError(tr.micEmpty);
           return;
         }
 
@@ -176,7 +170,7 @@ export default function ReportForm({ onSuccess }) {
           });
           setNote((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
         } catch (err) {
-          setVoiceError(err.message || "Could not transcribe audio.");
+          setVoiceError(err.message || tr.micError);
         } finally {
           setTranscribing(false);
         }
@@ -193,9 +187,9 @@ export default function ReportForm({ onSuccess }) {
       stopTracks();
       setRecording(false);
       if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
-        setVoiceError("Microphone permission denied. Enable mic access or type your note.");
+        setVoiceError(tr.micDenied);
       } else {
-        setVoiceError("Could not start microphone recording.");
+        setVoiceError(tr.micError);
       }
     }
   };
@@ -232,15 +226,13 @@ export default function ReportForm({ onSuccess }) {
     setSubmitError("");
 
     if (!photoFile) {
-      setSubmitError("Please take or choose a photo of the issue.");
+      setSubmitError(tr.missingPhoto);
       return;
     }
 
     const coords = resolveCoords();
     if (!coords) {
-      setSubmitError(
-        "Location is missing. Tap Retry GPS (allow location permission) or enter coordinates manually."
-      );
+      setSubmitError(tr.missingLocation);
       setManualOpen(true);
       return;
     }
@@ -255,16 +247,27 @@ export default function ReportForm({ onSuccess }) {
       });
       onSuccess(result);
     } catch (err) {
-      setSubmitError(err.message || "Failed to submit report. Please try again.");
+      setSubmitError(err.message || "Failed to submit report.");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const gpsText =
+    gpsStatus === "loading"
+      ? tr.gpsDetecting
+      : gpsStatus === "denied"
+        ? tr.gpsDenied
+        : gpsStatus === "timeout"
+          ? tr.gpsTimeout
+          : gpsStatus === "unavailable"
+            ? tr.gpsUnavailable
+            : tr.gpsError;
+
   return (
     <form className="card report-form" onSubmit={handleSubmit} noValidate>
       <div className="form-section">
-        <label className="section-label">1. Issue Photo *</label>
+        <label className="section-label">{tr.photoLabel}</label>
         <input
           ref={cameraInputRef}
           type="file"
@@ -272,7 +275,7 @@ export default function ReportForm({ onSuccess }) {
           capture="environment"
           className="sr-only"
           onChange={handlePhotoChange}
-          aria-label="Take a photo with camera"
+          aria-label={tr.takePhoto}
         />
         <input
           ref={galleryInputRef}
@@ -280,7 +283,7 @@ export default function ReportForm({ onSuccess }) {
           accept="image/*"
           className="sr-only"
           onChange={handlePhotoChange}
-          aria-label="Choose a photo from device"
+          aria-label={tr.choosePhoto}
         />
 
         {photoPreviewUrl ? (
@@ -289,6 +292,7 @@ export default function ReportForm({ onSuccess }) {
               src={photoPreviewUrl}
               alt="Selected issue preview"
               className="photo-preview"
+              decoding="async"
             />
             <div className="photo-actions">
               <span className="muted photo-name">{photoFile?.name}</span>
@@ -298,7 +302,7 @@ export default function ReportForm({ onSuccess }) {
                 onClick={clearPhoto}
                 disabled={submitting}
               >
-                Remove
+                {tr.removePhoto}
               </button>
             </div>
           </div>
@@ -310,7 +314,7 @@ export default function ReportForm({ onSuccess }) {
               onClick={() => cameraInputRef.current?.click()}
               disabled={submitting}
             >
-              Take Photo
+              {tr.takePhoto}
             </button>
             <button
               type="button"
@@ -318,7 +322,7 @@ export default function ReportForm({ onSuccess }) {
               onClick={() => galleryInputRef.current?.click()}
               disabled={submitting}
             >
-              Choose Photo
+              {tr.choosePhoto}
             </button>
           </div>
         )}
@@ -326,28 +330,28 @@ export default function ReportForm({ onSuccess }) {
 
       <div className="form-section">
         <div className="row-between">
-          <label className="section-label">2. Location (GPS) *</label>
+          <label className="section-label">{tr.gpsLabel}</label>
           <button
             type="button"
             className="btn btn-link"
             onClick={captureGps}
             disabled={gpsStatus === "loading" || submitting}
           >
-            {gpsStatus === "loading" ? "Locating..." : "Retry GPS"}
+            {gpsStatus === "loading" ? tr.locating : tr.retryGps}
           </button>
         </div>
 
-        <div className={`gps-box gps-${gpsStatus}`}>
+        <div className={`gps-box gps-${gpsStatus === "timeout" ? "error" : gpsStatus}`}>
           {gpsStatus === "ready" ? (
             <p className="gps-coords">
-              <strong>Locked:</strong>{" "}
+              <strong>{tr.gpsLocked}</strong>{" "}
               <span className="mono">
                 {gpsCoords.lat}, {gpsCoords.lng}
               </span>{" "}
               <span className="muted">(±{gpsCoords.accuracy}m)</span>
             </p>
           ) : (
-            <p className="gps-status-text">{gpsMessage}</p>
+            <p className="gps-status-text">{gpsText}</p>
           )}
         </div>
 
@@ -357,7 +361,7 @@ export default function ReportForm({ onSuccess }) {
             className="btn btn-link manual-toggle"
             onClick={() => setManualOpen((v) => !v)}
           >
-            {manualOpen ? "Hide manual coordinates" : "Enter coordinates manually"}
+            {manualOpen ? tr.manualHide : tr.manualShow}
           </button>
         )}
 
@@ -366,20 +370,20 @@ export default function ReportForm({ onSuccess }) {
             <input
               type="number"
               step="any"
-              placeholder="Latitude (e.g. 12.9716)"
+              placeholder={tr.latPlaceholder}
               value={manualLat}
               onChange={(e) => setManualLat(e.target.value)}
               disabled={submitting}
-              aria-label="Manual latitude"
+              aria-label={tr.latPlaceholder}
             />
             <input
               type="number"
               step="any"
-              placeholder="Longitude (e.g. 77.5946)"
+              placeholder={tr.lngPlaceholder}
               value={manualLng}
               onChange={(e) => setManualLng(e.target.value)}
               disabled={submitting}
-              aria-label="Manual longitude"
+              aria-label={tr.lngPlaceholder}
             />
           </div>
         )}
@@ -388,7 +392,7 @@ export default function ReportForm({ onSuccess }) {
       <div className="form-section">
         <div className="row-between">
           <label className="section-label" htmlFor="issue-note">
-            3. Short Note (any language)
+            {tr.noteLabel}
           </label>
           <button
             type="button"
@@ -397,10 +401,10 @@ export default function ReportForm({ onSuccess }) {
             disabled={transcribing || submitting}
           >
             {transcribing
-              ? "Transcribing..."
+              ? tr.transcribing
               : recording
-                ? `Stop (${recordSeconds}s)`
-                : "Mic Voice Note"}
+                ? `${tr.micStop} (${recordSeconds}s)`
+                : tr.micStart}
           </button>
         </div>
 
@@ -408,7 +412,7 @@ export default function ReportForm({ onSuccess }) {
           id="issue-note"
           rows={3}
           maxLength={400}
-          placeholder="Describe the issue (e.g. open manhole near bus stop, waterlogging on 4th cross)..."
+          placeholder={tr.notePlaceholder}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           disabled={submitting}
@@ -432,7 +436,7 @@ export default function ReportForm({ onSuccess }) {
         className="btn btn-primary btn-full"
         disabled={submitting || transcribing || recording}
       >
-        {submitting ? "Analyzing & Submitting..." : "Submit Report"}
+        {submitting ? tr.submitting : tr.submit}
       </button>
     </form>
   );

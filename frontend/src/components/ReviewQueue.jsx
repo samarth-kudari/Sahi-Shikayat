@@ -6,24 +6,16 @@ import {
   resolveAssetUrl,
   submitReviewDecision,
 } from "../api";
-
-const CATEGORY_LABELS = {
-  pothole: "Pothole",
-  garbage: "Garbage",
-  waterlogging: "Waterlogging",
-  streetlight: "Streetlight",
-  open_manhole: "Open Manhole",
-  live_wire: "Live Wire",
-  fallen_tree: "Fallen Tree",
-  other: "Other",
-  unclear: "Needs Review",
-};
+import { formatTemplate, getText } from "../i18n";
 
 /**
  * Review Tab: Lists GET /review-queue tickets with fake-photo flag chips + plain-English
  * reasons, and Approve / Split / Reject buttons wired to POST /review/{ticket_id}.
  */
-export default function ReviewQueue() {
+export default function ReviewQueue({ lang = "en" }) {
+  const t = getText(lang);
+  const tr = t.review;
+
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -70,13 +62,10 @@ export default function ReviewQueue() {
   return (
     <section className="review-screen">
       <div className="card dashboard-header-card">
-        <div className="row-between">
+        <div className="row-between wrap-row">
           <div>
-            <h2 className="dashboard-heading">Review Queue</h2>
-            <p className="muted">
-              {queue.length} ticket{queue.length === 1 ? "" : "s"} needing officer review or carrying
-              fake-photo signals
-            </p>
+            <h2 className="dashboard-heading">{tr.heading}</h2>
+            <p className="muted">{formatTemplate(tr.summary, { count: queue.length })}</p>
           </div>
           <button
             type="button"
@@ -84,19 +73,25 @@ export default function ReviewQueue() {
             onClick={loadQueue}
             disabled={loading}
           >
-            {loading ? "Refreshing..." : "Refresh"}
+            {loading ? t.refreshing : t.refresh}
           </button>
         </div>
       </div>
 
       {error && (
-        <p className="alert alert-error" role="alert">
-          {error}
-        </p>
+        <div className="card error-state" role="alert">
+          <p className="alert alert-error">{error}</p>
+          <button type="button" className="btn btn-outline btn-compact" onClick={loadQueue}>
+            {t.retry}
+          </button>
+        </div>
       )}
 
       {!loading && queue.length === 0 && !error && (
-        <div className="card muted">All caught up — no tickets waiting in the review queue.</div>
+        <div className="card empty-state">
+          <p className="empty-title">{tr.emptyTitle}</p>
+          <p className="muted">{tr.emptyHint}</p>
+        </div>
       )}
 
       <div className="ticket-list">
@@ -108,28 +103,36 @@ export default function ReviewQueue() {
 
           return (
             <article key={ticket.id} className="card ticket-card">
-              <div className="row-between">
+              <div className="row-between wrap-row">
                 <div>
                   <span className="muted mono">#{ticket.id}</span>{" "}
                   <strong className="ticket-category">
-                    {CATEGORY_LABELS[ticket.category] || ticket.category}
+                    {t.categories[ticket.category] || ticket.category}
                   </strong>
                 </div>
                 <div className="badge-row">
-                  {ticket.danger && <span className="badge badge-danger">DANGER</span>}
-                  <span className={`badge badge-status-${ticket.status}`}>{ticket.status}</span>
+                  {ticket.danger && <span className="badge badge-danger">{tr.danger}</span>}
+                  <span className={`badge badge-status-${ticket.status}`}>
+                    {t.statuses[ticket.status] || ticket.status}
+                  </span>
                 </div>
               </div>
 
               {ticket.title && <p className="ticket-title">{ticket.title}</p>}
 
               {photoUrl && (
-                <img src={photoUrl} alt={`Ticket #${ticket.id} evidence`} className="review-photo" />
+                <img
+                  src={photoUrl}
+                  alt={`Ticket #${ticket.id}`}
+                  className="review-photo"
+                  loading="lazy"
+                  decoding="async"
+                />
               )}
 
               {flags.length > 0 && (
                 <div className="flags-panel">
-                  <p className="section-label">Fake-Photo Signals</p>
+                  <p className="section-label">{tr.fakeSignals}</p>
                   <ul className="flag-chip-list">
                     {flags.map((flag, idx) => (
                       <li key={`${flag.code}-${idx}`} className="flag-chip-row">
@@ -143,7 +146,7 @@ export default function ReviewQueue() {
 
               {reasons.length > 0 && (
                 <div className="drawer-section">
-                  <p className="section-label">Triage Reasons</p>
+                  <p className="section-label">{tr.triageReasons}</p>
                   <ul className="reasons-list">
                     {reasons.map((r, idx) => (
                       <li key={`${idx}-${r}`}>{r}</li>
@@ -154,11 +157,11 @@ export default function ReviewQueue() {
 
               <input
                 type="text"
-                placeholder="Officer review note (optional)"
+                placeholder={tr.notePlaceholder}
                 value={notes[ticket.id] || ""}
                 onChange={(e) => setNotes((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
                 disabled={isBusy}
-                aria-label={`Review note for ticket #${ticket.id}`}
+                aria-label={`${tr.notePlaceholder} #${ticket.id}`}
               />
 
               {itemErrors[ticket.id] && (
@@ -174,7 +177,7 @@ export default function ReviewQueue() {
                   onClick={() => handleDecision(ticket.id, "approve")}
                   disabled={isBusy}
                 >
-                  Approve
+                  {tr.approve}
                 </button>
                 <button
                   type="button"
@@ -182,7 +185,7 @@ export default function ReviewQueue() {
                   onClick={() => handleDecision(ticket.id, "split")}
                   disabled={isBusy}
                 >
-                  Split
+                  {tr.split}
                 </button>
                 <button
                   type="button"
@@ -190,7 +193,7 @@ export default function ReviewQueue() {
                   onClick={() => handleDecision(ticket.id, "reject")}
                   disabled={isBusy}
                 >
-                  Reject
+                  {tr.reject}
                 </button>
               </div>
             </article>

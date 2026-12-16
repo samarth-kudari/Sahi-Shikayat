@@ -5,33 +5,15 @@ import {
   formatSlaRemaining,
   resolveAssetUrl,
 } from "../api";
-
-const CATEGORY_LABELS = {
-  pothole: "Pothole",
-  garbage: "Garbage",
-  waterlogging: "Waterlogging",
-  streetlight: "Streetlight",
-  open_manhole: "Open Manhole",
-  live_wire: "Live Wire",
-  fallen_tree: "Fallen Tree",
-  other: "Other",
-  unclear: "Needs Review",
-};
-
-const STATUS_LABELS = {
-  open: "Open",
-  in_progress: "In Progress",
-  resolved: "Resolved",
-  needs_review: "Needs Review",
-  rejected: "Rejected",
-};
+import { getText } from "../i18n";
 
 /**
  * Bottom sheet / side drawer shown when tapping a Leaflet marker.
- * Immediately renders list-level ticket data and enriches with GET /tickets/{id}
- * to display full per-report decision reasons and before/after photos.
  */
-export default function TicketDrawer({ ticket, onClose }) {
+export default function TicketDrawer({ lang = "en", ticket, onClose }) {
+  const t = getText(lang);
+  const tm = t.map;
+
   const [detail, setDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState("");
@@ -67,7 +49,6 @@ export default function TicketDrawer({ ticket, onClose }) {
     };
   }, [ticket]);
 
-  // Keep SLA countdown fresh while the drawer stays open.
   useEffect(() => {
     if (!ticket) return undefined;
     setNowMs(Date.now());
@@ -87,9 +68,9 @@ export default function TicketDrawer({ ticket, onClose }) {
   if (!ticket) return null;
 
   const active = detail || ticket;
-  const categoryLabel = CATEGORY_LABELS[active.category] || active.category;
-  const statusLabel = STATUS_LABELS[active.status] || active.status;
-  const sla = formatSlaRemaining(active.sla_deadline, active.status, nowMs);
+  const categoryLabel = t.categories[active.category] || active.category;
+  const statusLabel = t.statuses[active.status] || active.status;
+  const sla = formatSlaRemaining(active.sla_deadline, active.status, nowMs, lang);
   const reasons = extractTicketReasons(active);
   const beforeUrl = resolveAssetUrl(active.primary_photo_url);
   const afterUrl = resolveAssetUrl(active.after_photo_url);
@@ -100,52 +81,56 @@ export default function TicketDrawer({ ticket, onClose }) {
         className="ticket-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={`Ticket #${active.id} details`}
+        aria-label={`${tm.ticketLabel} #${active.id}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="drawer-handle" aria-hidden="true" />
         <div className="drawer-header">
           <div>
-            <p className="muted mono">Ticket #{active.id}</p>
+            <p className="muted mono">
+              {tm.ticketLabel} #{active.id}
+            </p>
             <h2 className="drawer-title">{categoryLabel}</h2>
           </div>
           <button
             type="button"
             className="btn btn-ghost"
             onClick={onClose}
-            aria-label="Close ticket details"
+            aria-label={t.close}
           >
-            Close
+            {t.close}
           </button>
         </div>
 
         <div className="badge-row">
-          {active.danger && <span className="badge badge-danger">DANGER TO LIFE</span>}
+          {active.danger && <span className="badge badge-danger">{t.report.dangerBadge}</span>}
           <span className={`badge badge-status-${active.status}`}>{statusLabel}</span>
-          <span className="badge badge-neutral">Severity {active.severity}/5</span>
+          <span className="badge badge-neutral">
+            {t.report.severityPrefix} {active.severity}/5
+          </span>
         </div>
 
         <dl className="result-metrics">
           <div className="metric">
-            <dt>Report Count</dt>
+            <dt>{t.report.reportCount}</dt>
             <dd>{active.report_count ?? 1}</dd>
           </div>
           <div className="metric">
-            <dt>SLA Time Left</dt>
+            <dt>{tm.slaTimeLeft}</dt>
             <dd className={sla.overdue ? "text-danger" : ""}>{sla.label}</dd>
           </div>
         </dl>
 
         {active.ward && (
           <p className="muted drawer-meta">
-            <strong>Ward:</strong> {active.ward}
+            <strong>{tm.ward}:</strong> {active.ward}
           </p>
         )}
 
         <div className="drawer-section">
           <div className="row-between">
-            <p className="section-label">Decision Reasons</p>
-            {loadingDetail && <span className="muted">Loading history...</span>}
+            <p className="section-label">{t.report.decisionReasons}</p>
+            {loadingDetail && <span className="muted">{tm.loadingHistory}</span>}
           </div>
           {detailError && <p className="alert alert-warn">{detailError}</p>}
           {reasons.length > 0 ? (
@@ -155,27 +140,27 @@ export default function TicketDrawer({ ticket, onClose }) {
               ))}
             </ul>
           ) : (
-            <p className="muted">No decision reasons recorded yet.</p>
+            <p className="muted">{tm.noDecisionReasons}</p>
           )}
         </div>
 
         <div className="drawer-section">
-          <p className="section-label">Before &amp; After Photos</p>
+          <p className="section-label">{tm.beforeAfterTitle}</p>
           <div className="photo-compare-grid">
             <figure className="photo-card">
-              <figcaption>Before</figcaption>
+              <figcaption>{tm.before}</figcaption>
               {beforeUrl ? (
-                <img src={beforeUrl} alt="Reported issue before repair" />
+                <img src={beforeUrl} alt={tm.before} loading="lazy" decoding="async" />
               ) : (
-                <div className="photo-empty">No before photo</div>
+                <div className="photo-empty">{tm.noBeforePhoto}</div>
               )}
             </figure>
             <figure className="photo-card">
-              <figcaption>After</figcaption>
+              <figcaption>{tm.after}</figcaption>
               {afterUrl ? (
-                <img src={afterUrl} alt="Issue after repair" />
+                <img src={afterUrl} alt={tm.after} loading="lazy" decoding="async" />
               ) : (
-                <div className="photo-empty">Pending resolution</div>
+                <div className="photo-empty">{tm.pendingResolution}</div>
               )}
             </figure>
           </div>

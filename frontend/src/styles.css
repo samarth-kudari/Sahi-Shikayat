@@ -23,6 +23,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -407,28 +408,118 @@ textarea {
   max-width: 960px;
 }
 
-.screen-tabs {
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lang-toggle {
   display: inline-flex;
   background: #e5e7eb;
-  padding: 3px;
+  padding: 2px;
   border-radius: 999px;
-  gap: 2px;
+}
+
+.lang-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.lang-btn.is-active {
+  background: #ffffff;
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.screen-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  background: #e5e7eb;
+  padding: 3px;
+  border-radius: 12px;
+  gap: 3px;
+  margin-bottom: 10px;
 }
 
 .tab-btn {
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 600;
-  padding: 7px 12px;
-  border-radius: 999px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 9px;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tab-btn.is-active {
   background: var(--primary);
   color: #ffffff;
+}
+
+.demo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.counter-pill {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.btn-demo {
+  background: #0f766e;
+  color: #ffffff;
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 0.84rem;
+}
+
+.btn-demo:hover:not(:disabled) {
+  background: #0d5d56;
+}
+
+.demo-alert {
+  margin: 0 0 12px;
+}
+
+.wrap-row {
+  flex-wrap: wrap;
+}
+
+.empty-state,
+.error-state {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.empty-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.96rem;
 }
 
 .map-screen {

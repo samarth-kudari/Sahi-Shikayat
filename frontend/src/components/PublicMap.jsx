@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { fetchTickets, getSeverityColor } from "../api";
+import { getText } from "../i18n";
 import TicketDrawer from "./TicketDrawer";
 
-const DEFAULT_CENTER = [12.9716, 77.5946]; // Bengaluru fallback when no tickets exist yet.
+const DEFAULT_CENTER = [12.9716, 77.5946];
 const DEFAULT_ZOOM = 13;
 
 function createTicketDivIcon(ticket) {
@@ -26,10 +27,16 @@ function createTicketDivIcon(ticket) {
 
 /**
  * Screen 2: Public Map using Leaflet + OpenStreetMap tiles.
- * Renders tickets from GET /tickets with severity colors, pulsing red danger markers,
- * report_count badges, and a tap-to-open details drawer.
  */
-export default function PublicMap() {
+export default function PublicMap({
+  lang = "en",
+  refreshSignal = 0,
+  onTicketsLoaded,
+  onRunDemo,
+}) {
+  const t = getText(lang);
+  const tm = t.map;
+
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
@@ -38,7 +45,7 @@ export default function PublicMap() {
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all"); // "all" | "danger" | "open"
+  const [filter, setFilter] = useState("all");
   const [selectedTicket, setSelectedTicket] = useState(null);
 
   const loadTickets = useCallback(async () => {
@@ -47,18 +54,19 @@ export default function PublicMap() {
     try {
       const data = await fetchTickets();
       setTickets(data);
+      if (onTicketsLoaded) onTicketsLoaded(data);
     } catch (err) {
       setError(err.message || "Could not load civic issue tickets.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onTicketsLoaded]);
 
   useEffect(() => {
+    hasFitBoundsRef.current = false;
     loadTickets();
-  }, [loadTickets]);
+  }, [loadTickets, refreshSignal]);
 
-  // Initialize Leaflet map + OpenStreetMap tile layer once.
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return undefined;
 
@@ -77,7 +85,6 @@ export default function PublicMap() {
     mapInstanceRef.current = map;
     markersLayerRef.current = markersLayer;
 
-    // Ensure proper sizing once flex/grid layout settles.
     setTimeout(() => map.invalidateSize(), 0);
 
     return () => {
@@ -90,15 +97,14 @@ export default function PublicMap() {
 
   const visibleTickets = useMemo(() => {
     if (filter === "danger") {
-      return tickets.filter((t) => Boolean(t.danger) && t.status !== "resolved");
+      return tickets.filter((tk) => Boolean(tk.danger) && tk.status !== "resolved");
     }
     if (filter === "open") {
-      return tickets.filter((t) => t.status !== "resolved" && t.status !== "rejected");
+      return tickets.filter((tk) => tk.status !== "resolved" && tk.status !== "rejected");
     }
     return tickets;
   }, [tickets, filter]);
 
-  // Sync markers whenever visibleTickets changes.
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = markersLayerRef.current;
@@ -114,7 +120,7 @@ export default function PublicMap() {
 
       const marker = L.marker([lat, lng], {
         icon: createTicketDivIcon(ticket),
-        title: ticket.title || `Ticket #${ticket.id}`,
+        title: ticket.title || `${tm.ticketLabel} #${ticket.id}`,
       });
       marker.on("click", () => setSelectedTicket(ticket));
       marker.addTo(layer);
@@ -125,38 +131,38 @@ export default function PublicMap() {
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
       hasFitBoundsRef.current = true;
     }
-  }, [visibleTickets]);
+  }, [visibleTickets, tm.ticketLabel]);
 
   const dangerCount = useMemo(
-    () => tickets.filter((t) => Boolean(t.danger) && t.status !== "resolved").length,
+    () => tickets.filter((tk) => Boolean(tk.danger) && tk.status !== "resolved").length,
     [tickets]
   );
 
   return (
     <section className="map-screen">
       <div className="card map-toolbar">
-        <div className="row-between">
+        <div className="row-between wrap-row">
           <div className="filter-pills" role="group" aria-label="Map filters">
             <button
               type="button"
               className={`pill-btn ${filter === "all" ? "is-active" : ""}`}
               onClick={() => setFilter("all")}
             >
-              All ({tickets.length})
+              {tm.filterAll} ({tickets.length})
             </button>
             <button
               type="button"
               className={`pill-btn ${filter === "danger" ? "is-active-danger" : ""}`}
               onClick={() => setFilter("danger")}
             >
-              Danger ({dangerCount})
+              {tm.filterDanger} ({dangerCount})
             </button>
             <button
               type="button"
               className={`pill-btn ${filter === "open" ? "is-active" : ""}`}
               onClick={() => setFilter("open")}
             >
-              Active
+              {tm.filterActive}
             </button>
           </div>
           <button
@@ -165,46 +171,57 @@ export default function PublicMap() {
             onClick={loadTickets}
             disabled={loading}
           >
-            {loading ? "Refreshing..." : "Refresh"}
+            {loading ? t.refreshing : t.refresh}
           </button>
         </div>
 
         <div className="map-legend" aria-label="Severity legend">
           <span>
-            <i className="dot" style={{ background: "#dc2626" }} /> Sev 5 / Danger
+            <i className="dot" style={{ background: "#dc2626" }} /> {tm.legendSev5}
           </span>
           <span>
-            <i className="dot" style={{ background: "#ea580c" }} /> Sev 4
+            <i className="dot" style={{ background: "#ea580c" }} /> {tm.legendSev4}
           </span>
           <span>
-            <i className="dot" style={{ background: "#d97706" }} /> Sev 3
+            <i className="dot" style={{ background: "#d97706" }} /> {tm.legendSev3}
           </span>
           <span>
-            <i className="dot" style={{ background: "#2563eb" }} /> Sev 2
+            <i className="dot" style={{ background: "#2563eb" }} /> {tm.legendSev2}
           </span>
           <span>
-            <i className="dot" style={{ background: "#0d9488" }} /> Sev 1
+            <i className="dot" style={{ background: "#0d9488" }} /> {tm.legendSev1}
           </span>
           <span>
-            <i className="dot" style={{ background: "#16a34a" }} /> Resolved
+            <i className="dot" style={{ background: "#16a34a" }} /> {tm.legendResolved}
           </span>
         </div>
       </div>
 
       {error && (
-        <p className="alert alert-error" role="alert">
-          {error}
-        </p>
+        <div className="card error-state" role="alert">
+          <p className="alert alert-error">{error}</p>
+          <button type="button" className="btn btn-outline btn-compact" onClick={loadTickets}>
+            {t.retry}
+          </button>
+        </div>
       )}
 
       <div className="card map-frame">
         <div ref={mapContainerRef} className="leaflet-canvas" aria-label="Public civic issues map" />
         {!loading && visibleTickets.length === 0 && !error && (
-          <div className="map-empty-overlay">No matching tickets to display.</div>
+          <div className="map-empty-overlay">
+            <p className="empty-title">{tm.emptyTitle}</p>
+            <p className="muted">{tm.emptyHint}</p>
+            {onRunDemo && (
+              <button type="button" className="btn btn-demo btn-compact" onClick={onRunDemo}>
+                {t.runDemo}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      <TicketDrawer ticket={selectedTicket} onClose={() => setSelectedTicket(null)} />
+      <TicketDrawer lang={lang} ticket={selectedTicket} onClose={() => setSelectedTicket(null)} />
     </section>
   );
 }

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ApiError,
+  computeDedupStats,
   extractFakeFlags,
   extractTicketReasons,
   fetchReviewQueue,
@@ -12,12 +13,14 @@ import {
   getSeverityColor,
   normalizeReportResult,
   resolveAssetUrl,
+  runDemoScenario,
   sortTicketsForDashboard,
   submitReport,
   submitReviewDecision,
   transcribeAudio,
   updateTicketStatus,
 } from "../src/api.js";
+import { formatTemplate, getText } from "../src/i18n.js";
 
 test("getApiBaseUrl strips trailing slashes", () => {
   assert.equal(getApiBaseUrl("https://api.example.com///"), "https://api.example.com");
@@ -342,4 +345,49 @@ test("fetchReviewQueue and submitReviewDecision call review endpoints", async ()
   assert.equal(calls[1].url, "http://localhost:8000/review/9");
   assert.equal(calls[1].method, "POST");
   assert.equal(calls[1].body, JSON.stringify({ action: "split", note: "Separate pothole" }));
+});
+
+test("runDemoScenario posts to /seed/scenario and computeDedupStats aggregates report counts", async () => {
+  let calledUrl = "";
+  let calledMethod = "";
+  const mockFetch = async (url, options) => {
+    calledUrl = url;
+    calledMethod = options.method;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ reports_created: 27, tickets_created: 3 }),
+    };
+  };
+
+  const res = await runDemoScenario({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(calledUrl, "http://localhost:8000/seed/scenario");
+  assert.equal(calledMethod, "POST");
+  assert.equal(res.reports_created, 27);
+
+  assert.deepEqual(
+    computeDedupStats([{ report_count: 25 }, { report_count: 1 }, { report_count: 1 }]),
+    { totalReports: 27, totalTickets: 3 }
+  );
+  assert.deepEqual(computeDedupStats([]), { totalReports: 0, totalTickets: 0 });
+});
+
+test("i18n returns both English and Hindi strings and formats demo counter", () => {
+  const en = getText("en");
+  const hi = getText("hi");
+  assert.equal(
+    formatTemplate(en.demoCounter, { reports: 25, tickets: 1 }),
+    "25 reports became 1 tickets"
+  );
+  assert.equal(
+    formatTemplate(hi.demoCounter, { reports: 25, tickets: 1 }),
+    "25 शिकायतें → 1 टिकट बने"
+  );
+  assert.equal(
+    formatSlaRemaining("2026-12-16T13:30:00Z", "open", Date.parse("2026-12-16T10:00:00Z"), "hi").label,
+    "3h 30m शेष"
+  );
 });

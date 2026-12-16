@@ -1,31 +1,16 @@
 import React from "react";
-
-const CATEGORY_LABELS = {
-  pothole: "Pothole",
-  garbage: "Garbage",
-  waterlogging: "Waterlogging",
-  streetlight: "Streetlight",
-  open_manhole: "Open Manhole",
-  live_wire: "Live Wire",
-  fallen_tree: "Fallen Tree",
-  other: "Other",
-  unclear: "Needs Review",
-};
-
-const DECISION_LABELS = {
-  merge: "Merged with existing ticket",
-  new: "New ticket created",
-  review: "Flagged for officer review",
-};
+import { getText } from "../i18n";
 
 /**
  * Displays the triage outcome returned by POST /reports:
  * category, severity, danger badge, ticket ID, report count, and decision reasons.
  */
-export default function ResultCard({ result, onReportAnother }) {
+export default function ResultCard({ lang = "en", result, onReportAnother }) {
   if (!result) return null;
 
-  const categoryLabel = CATEGORY_LABELS[result.category] || result.category;
+  const t = getText(lang);
+  const tr = t.report;
+  const categoryLabel = t.categories[result.category] || result.category;
   const severityValue = result.severity ?? "?";
   const severityTone =
     result.severity >= 4 ? "high" : result.severity >= 2 ? "mid" : "low";
@@ -34,37 +19,35 @@ export default function ResultCard({ result, onReportAnother }) {
     <section className="card result-card" aria-live="polite">
       <div className="result-header">
         <div>
-          <p className="eyebrow">Report Submitted</p>
+          <p className="eyebrow">{tr.submittedEyebrow}</p>
           <h2 className="result-title">{categoryLabel}</h2>
         </div>
         <div className="badge-row">
-          {result.danger && (
-            <span className="badge badge-danger">DANGER TO LIFE</span>
-          )}
+          {result.danger && <span className="badge badge-danger">{tr.dangerBadge}</span>}
           <span className={`badge badge-severity-${severityTone}`}>
-            Severity {severityValue}/5
+            {tr.severityPrefix} {severityValue}/5
           </span>
         </div>
       </div>
 
       <dl className="result-metrics">
         <div className="metric">
-          <dt>Ticket ID</dt>
+          <dt>{tr.ticketId}</dt>
           <dd className="mono">#{String(result.ticketId)}</dd>
         </div>
         <div className="metric">
-          <dt>Report Count</dt>
+          <dt>{tr.reportCount}</dt>
           <dd>{result.reportCount}</dd>
         </div>
         {result.decision && (
           <div className="metric">
-            <dt>Triage Action</dt>
-            <dd>{DECISION_LABELS[result.decision] || result.decision}</dd>
+            <dt>{tr.triageAction}</dt>
+            <dd>{t.decisions[result.decision] || result.decision}</dd>
           </div>
         )}
         {result.slaHours != null && (
           <div className="metric">
-            <dt>Target SLA</dt>
+            <dt>{tr.targetSla}</dt>
             <dd>{result.slaHours}h</dd>
           </div>
         )}
@@ -72,7 +55,7 @@ export default function ResultCard({ result, onReportAnother }) {
 
       {result.flags && result.flags.length > 0 && (
         <div className="flags-box">
-          <p className="section-label">Photo Check Signals</p>
+          <p className="section-label">{tr.photoSignals}</p>
           <div className="badge-row">
             {result.flags.map((flag, idx) => {
               const code = typeof flag === "string" ? flag : flag.code;
@@ -88,7 +71,7 @@ export default function ResultCard({ result, onReportAnother }) {
       )}
 
       <div className="reasons-box">
-        <p className="section-label">Decision Reasons</p>
+        <p className="section-label">{tr.decisionReasons}</p>
         {result.reasons.length > 0 ? (
           <ul className="reasons-list">
             {result.reasons.map((reason, idx) => (
@@ -96,7 +79,7 @@ export default function ResultCard({ result, onReportAnother }) {
             ))}
           </ul>
         ) : (
-          <p className="muted">No additional decision reasons returned.</p>
+          <p className="muted">{tr.noReasons}</p>
         )}
       </div>
 
@@ -105,7 +88,7 @@ export default function ResultCard({ result, onReportAnother }) {
         className="btn btn-secondary btn-full"
         onClick={onReportAnother}
       >
-        Report Another Issue
+        {tr.reportAnother}
       </button>
     </section>
   );

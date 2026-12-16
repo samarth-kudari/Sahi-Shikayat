@@ -1,21 +1,28 @@
 import React, { useState } from "react";
+import { getText } from "../i18n";
 
 /**
  * Interactive Before / After photo comparison slider.
- * Renders After as the base layer and clips Before on top via CSS clip-path.
  */
-export default function BeforeAfterSlider({ beforeUrl, afterUrl }) {
+export default function BeforeAfterSlider({ lang = "en", beforeUrl, afterUrl }) {
   const [position, setPosition] = useState(50);
+  const t = getText(lang);
 
   if (!beforeUrl && !afterUrl) {
-    return <p className="muted">No photos attached yet.</p>;
+    return <p className="muted">{t.officer.noPhotos}</p>;
   }
 
   if (!afterUrl) {
     return (
       <div className="before-only-card">
-        <span className="slider-tag slider-tag-before">Before</span>
-        <img src={beforeUrl} alt="Reported issue before repair" className="slider-single-img" />
+        <span className="slider-tag slider-tag-before">{t.map.before}</span>
+        <img
+          src={beforeUrl}
+          alt={t.map.before}
+          className="slider-single-img"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     );
   }
@@ -23,8 +30,14 @@ export default function BeforeAfterSlider({ beforeUrl, afterUrl }) {
   if (!beforeUrl) {
     return (
       <div className="before-only-card">
-        <span className="slider-tag slider-tag-after">After</span>
-        <img src={afterUrl} alt="Resolved issue after repair" className="slider-single-img" />
+        <span className="slider-tag slider-tag-after">{t.map.after}</span>
+        <img
+          src={afterUrl}
+          alt={t.map.after}
+          className="slider-single-img"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     );
   }
@@ -32,21 +45,29 @@ export default function BeforeAfterSlider({ beforeUrl, afterUrl }) {
   return (
     <div className="ba-slider">
       <div className="ba-viewport">
-        <img src={afterUrl} alt="After repair" className="ba-img ba-img-after" />
+        <img
+          src={afterUrl}
+          alt={t.map.after}
+          className="ba-img ba-img-after"
+          loading="lazy"
+          decoding="async"
+        />
         <img
           src={beforeUrl}
-          alt="Before repair"
+          alt={t.map.before}
           className="ba-img ba-img-before"
           style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
+          loading="lazy"
+          decoding="async"
         />
         <div className="ba-divider" style={{ left: `${position}%` }} aria-hidden="true">
           <span className="ba-knob">&#x2194;</span>
         </div>
-        <span className="slider-tag slider-tag-before">Before</span>
-        <span className="slider-tag slider-tag-after">After</span>
+        <span className="slider-tag slider-tag-before">{t.map.before}</span>
+        <span className="slider-tag slider-tag-after">{t.map.after}</span>
       </div>
       <label className="ba-range-label">
-        <span className="sr-only">Before and after comparison slider</span>
+        <span className="sr-only">{t.map.beforeAfterTitle}</span>
         <input
           type="range"
           min="0"
