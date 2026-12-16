@@ -132,6 +132,7 @@
     "btnSplit": "Split",
     "btnReject": "Reject",
     "mergeTargetPrompt": "Target ticket to merge into:",
-    "noMergeTarget": "No open target ticket available to merge into."
+    "noMergeTarget": "No open target ticket available to merge into.",
+    "sliderLabel": "Before and after photo comparison slider"
   }
 }

@@ -7,7 +7,25 @@ const OfficerShell = lazy(() => import("./officer/OfficerShell"));
 
 export default function App() {
   const [route, setRoute] = useState(() => normalizeRoute(window.location.pathname));
-  const [lang, setLang] = useState("en");
+  const [lang, setLang] = useState(() => {
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem("sahi_lang") : null;
+      return saved === "hi" ? "hi" : "en";
+    } catch {
+      return "en";
+    }
+  });
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = lang;
+    }
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem("sahi_lang", lang);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  }, [lang]);
 
   useEffect(() => {
     const onPopState = () => setRoute(normalizeRoute(window.location.pathname));

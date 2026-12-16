@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ApiError, fetchReviewQueue, fetchTickets } from "../shared/api";
+import { ApiError, fetchReviewQueue, fetchTickets, runDemoScenario } from "../shared/api";
+import { RefreshIcon } from "../shared/icons";
 import { formatTemplate, getText } from "../shared/i18n/index.js";
 import { useVisibilityPolling } from "../shared/useVisibilityPolling";
-import { sortPriorityQueue } from "./officerUtils";
+import { computeDemoCounts, sortPriorityQueue } from "./officerUtils";
 import PinGate from "./PinGate";
 import PriorityQueuePage from "./PriorityQueuePage";
 import ResolveModal from "./ResolveModal";
@@ -33,6 +34,9 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [resolvingTicket, setResolvingTicket] = useState(null);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const [demoError, setDemoError] = useState("");
+  const [seedSummary, setSeedSummary] = useState(null);
 
   const loadOfficerData = useCallback(
     async ({ initial = false } = {}) => {
@@ -86,7 +90,28 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
     );
   }
 
+  const handleRunDemo = async () => {
+    setDemoRunning(true);
+    setDemoError("");
+    try {
+      const res = await runDemoScenario();
+      setSeedSummary(res);
+      await loadOfficerData({ initial: false });
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === "RATE_LIMIT" || err.code === "TIMEOUT")) {
+        setDemoError(t.errors.rateLimitOrTimeout);
+      } else if (err instanceof ApiError && err.code === "OFFLINE") {
+        setDemoError(t.errors.offline);
+      } else {
+        setDemoError(err?.message || t.errors.offline);
+      }
+    } finally {
+      setDemoRunning(false);
+    }
+  };
+
   const activeQueueCount = sortPriorityQueue(tickets).length;
+  const demoCounts = computeDemoCounts(seedSummary, tickets);
   const navItems = [
     { path: "/officer", label: formatTemplate(to.navQueue, { n: activeQueueCount }) },
     { path: "/officer/review", label: formatTemplate(to.navReview, { n: reviewQueue.length }) },
@@ -135,6 +160,27 @@ export default function OfficerShell({ route, navigate, lang, onLangChange }) {
       </aside>
 
       <main className="officer-content">
+        <section className="card officer-demo-bar" aria-label={to.runDemo}>
+          <span className="chip chip-teal" style={{ fontSize: "0.86rem", padding: "6px 12px" }}>
+            {formatTemplate(to.demoCounter, { x: demoCounts.reports, y: demoCounts.tickets })}
+          </span>
+          <button
+            type="button"
+            className="btn btn-teal"
+            onClick={handleRunDemo}
+            disabled={demoRunning}
+          >
+            <RefreshIcon size={16} />
+            <span>{demoRunning ? to.runningDemo : to.runDemo}</span>
+          </button>
+        </section>
+
+        {demoError && (
+          <p className="alert alert-danger" role="alert" style={{ margin: 0 }}>
+            {demoError}
+          </p>
+        )}
+
         {route === "/officer/review" ? (
           <ReviewQueuePage
             reviewQueue={reviewQueue}

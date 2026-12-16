@@ -16,6 +16,7 @@ import { formatTemplate, getText } from "../src/shared/i18n/index.js";
 import { extractCitizenResultFields } from "../src/citizen/resultUtils.js";
 import { extractDrawerReasons, getMarkerVisual } from "../src/citizen/mapUtils.js";
 import {
+  computeDemoCounts,
   extractReviewFlags,
   extractReviewReasons,
   getDisplayPriorityScore,
@@ -262,4 +263,29 @@ test("O5/O6 helpers detect proof needs_review, deduplicate flags, and match cand
     ]),
     4
   );
+});
+
+test("O7 computeDemoCounts reads real seed response or sums ticket report counts", () => {
+  assert.deepEqual(
+    computeDemoCounts({ reports_processed: 27, tickets_count: 3 }, []),
+    { reports: 27, tickets: 3 }
+  );
+  assert.deepEqual(
+    computeDemoCounts(null, [{ report_count: 25 }, { report_count: 1 }, { report_count: 1 }]),
+    { reports: 27, tickets: 3 }
+  );
+  assert.deepEqual(computeDemoCounts(null, []), { reports: 0, tickets: 0 });
+});
+
+test("EN and HI i18n dictionaries have identical key structure", () => {
+  const en = getText("en");
+  const hi = getText("hi");
+  const collectKeys = (obj, prefix = "") =>
+    Object.keys(obj)
+      .sort()
+      .flatMap((k) => {
+        const path = prefix ? `${prefix}.${k}` : k;
+        return obj[k] && typeof obj[k] === "object" ? collectKeys(obj[k], path) : [path];
+      });
+  assert.deepEqual(collectKeys(en), collectKeys(hi));
 });

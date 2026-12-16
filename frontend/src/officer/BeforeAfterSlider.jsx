@@ -38,7 +38,7 @@ export default function BeforeAfterSlider({ beforeUrl, afterUrl, lang = "en" }) 
       </div>
 
       <label className="ba-range-label">
-        <span className="sr-only">Before and after slider</span>
+        <span className="sr-only">{t.officer.sliderLabel}</span>
         <input
           type="range"
           min="0"

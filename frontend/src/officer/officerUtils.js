@@ -79,3 +79,28 @@ export function guessMergeCandidateId(reviewTicket, allTickets) {
   }
   return candidates[0]?.id ?? null;
 }
+
+/**
+ * O7: Compute real "X reports became Y tickets" counter from POST /seed/scenario
+ * response or current GET /tickets rows. Never hardcodes numbers.
+ */
+export function computeDemoCounts(seedResponse, tickets) {
+  if (seedResponse && typeof seedResponse === "object") {
+    const processed = Number(seedResponse.reports_processed);
+    const ticketList = Array.isArray(seedResponse.tickets) ? seedResponse.tickets : null;
+    const ticketTotal = Number(
+      seedResponse.tickets_count ?? (ticketList ? ticketList.length : NaN)
+    );
+    if (Number.isFinite(processed) && Number.isFinite(ticketTotal)) {
+      return { reports: processed, tickets: ticketTotal };
+    }
+  }
+
+  const list = Array.isArray(tickets) ? tickets : [];
+  if (list.length === 0) return { reports: 0, tickets: 0 };
+  const reports = list.reduce((sum, tk) => {
+    const cnt = Number(tk?.report_count ?? 1);
+    return sum + (Number.isFinite(cnt) && cnt > 0 ? cnt : 1);
+  }, 0);
+  return { reports, tickets: list.length };
+}
