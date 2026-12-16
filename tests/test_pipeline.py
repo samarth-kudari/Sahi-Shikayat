@@ -369,7 +369,7 @@ def test_post_report_handles_classifier_error_gracefully(client, monkeypatch):
     assert any("429 quota exceeded" in r for r in body["decision_reasons"])
 
 
-def test_patch_ticket_json_and_after_photo(client):
+def test_patch_ticket_json_and_after_photo(client, monkeypatch):
     seed_resp = client.post("/seed/reset")
     assert seed_resp.status_code == 200
     assert seed_resp.json()["seeded_tickets"] == 3
@@ -392,6 +392,32 @@ def test_patch_ticket_json_and_after_photo(client):
     assert patch_json.json()["status"] == "in_progress"
     assert patch_json.json()["sla_breached"] is False
 
+    # Unverified after_photo (no valid image/GPS) -> routed to needs_review instead of closing.
+    unverified_photo = client.patch(
+        "/tickets/1",
+        data={"status": "resolved", "resolution_note": "Manhole cover replaced"},
+        files={"after_photo": ("after.jpg", b"after-bytes", "image/jpeg")},
+    )
+    assert unverified_photo.status_code == 200
+    flagged = unverified_photo.json()
+    assert flagged["status"] == "needs_review"
+    assert flagged["needs_review"] is True
+    assert flagged["resolved_at"] is None
+    assert flagged["after_photo_url"].startswith("/uploads/")
+    assert flagged["review_reason"]
+
+    # Accepted proof-of-fix -> closes ticket cleanly.
+    monkeypatch.setattr(
+        main_module,
+        "verify_proof_of_fix",
+        lambda *_args, **_kwargs: {
+            "accepted": True,
+            "status": "accepted",
+            "distance_m": 8.0,
+            "visual_match": True,
+            "reason": "Proof verified within 8 m",
+        },
+    )
     patch_photo = client.patch(
         "/tickets/1",
         data={"status": "resolved", "resolution_note": "Manhole cover replaced"},
@@ -480,11 +506,11 @@ def test_review_queue_and_resolve(client):
 
     resolve_resp = client.post(
         f"/review/{review_id}",
-        json={"action": "approve", "severity": 4, "note": "Confirmed pothole"},
+        json={"action": "split", "severity": 4, "note": "Confirmed separate pothole"},
     )
     assert resolve_resp.status_code == 200
     resolved = resolve_resp.json()
-    assert resolved["action"] == "approved"
+    assert resolved["action"] == "split"
     assert resolved["ticket"]["status"] == "open"
     assert resolved["ticket"]["needs_review"] is False
     assert resolved["ticket"]["sla_hours"] == 24

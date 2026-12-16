@@ -22,6 +22,7 @@ from backend.models import (
     ticket_to_dict,
     utcnow,
 )
+from backend.photo_check import verify_proof_of_fix
 from backend.pipeline import (
     CATEGORIES,
     DANGER_CATEGORIES,
@@ -228,10 +229,12 @@ async def update_ticket(
             data = {}
 
     now = utcnow()
+    requested_status = None
     if "status" in data and data["status"] is not None:
         new_status = str(data["status"]).strip().lower()
         if new_status not in VALID_STATUSES:
             raise HTTPException(status_code=400, detail=f"Invalid status: {new_status}")
+        requested_status = new_status
         ticket.status = new_status
         if new_status == "resolved":
             ticket.resolved_at = ticket.resolved_at or now
@@ -249,6 +252,7 @@ async def update_ticket(
     if "ward" in data and data["ward"] is not None:
         ticket.ward = str(data["ward"])
 
+    proof_result = None
     if after_photo is not None:
         raw_bytes = await after_photo.read()
         if after_photo.filename and not raw_bytes:
@@ -257,12 +261,43 @@ async def update_ticket(
         if saved_url:
             ticket.after_photo_url = saved_url
 
+        if requested_status == "resolved" and raw_bytes:
+            before_bytes = b""
+            if ticket.primary_photo_url:
+                before_path = UPLOADS_DIR / Path(ticket.primary_photo_url).name
+                if before_path.is_file():
+                    before_bytes = before_path.read_bytes()
+            try:
+                proof_result = verify_proof_of_fix(
+                    raw_bytes,
+                    ticket.lat,
+                    ticket.lng,
+                    original_image_bytes=before_bytes,
+                )
+            except Exception as exc:
+                proof_result = {
+                    "accepted": False,
+                    "status": "needs_review",
+                    "reason": f"Proof-of-fix check failed ({exc}); routed to needs_review.",
+                }
+            if not proof_result.get("accepted"):
+                ticket.status = "needs_review"
+                ticket.needs_review = True
+                ticket.resolved_at = None
+                ticket.review_reason = str(
+                    proof_result.get("reason")
+                    or "Proof-of-fix check flagged for officer review."
+                )
+
     ticket.updated_at = now
     refresh_ticket_priority(ticket, now=now)
     session.add(ticket)
     session.commit()
     session.refresh(ticket)
-    return ticket_to_dict(ticket)
+    payload = ticket_to_dict(ticket)
+    if proof_result is not None:
+        payload["proof_of_fix"] = proof_result
+    return payload
 
 
 @app.get("/review-queue")
@@ -311,7 +346,7 @@ def review_ticket(
     action = decision.action.lower().strip()
     now = utcnow()
 
-    if action == "approve":
+    if action in {"approve", "split"}:
         if decision.category:
             cat = decision.category.lower()
             if cat not in CATEGORIES:
@@ -331,7 +366,8 @@ def review_ticket(
         session.add(ticket)
         session.commit()
         session.refresh(ticket)
-        return {"action": "approved", "ticket": ticket_to_dict(ticket)}
+        result_label = "split" if action == "split" else "approved"
+        return {"action": result_label, "ticket": ticket_to_dict(ticket)}
 
     if action == "merge":
         if decision.target_ticket_id is None:
