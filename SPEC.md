@@ -120,9 +120,10 @@ Merge policy:
 - `address_hint`: str
 - `ward`: str
 - `report_count`: int
-- `priority`: float
+- `priority` (alias `priority_score` in JSON): float
 - `sla_hours`: int
-- `sla_deadline`: datetime (UTC)
+- `sla_deadline` (alias `sla_due` in JSON): datetime (UTC)
+- `sla_breached`: bool (`True` when current time or `resolved_at` is past `sla_due`, except `rejected`)
 - `created_at`: datetime (UTC)
 - `updated_at`: datetime (UTC)
 - `resolved_at`: datetime | None
@@ -158,11 +159,13 @@ Merge policy:
 
 ## 5. REST Endpoints (`backend/main.py`)
 
-- `POST /reports` — multipart form (`lat`, `lng`, `note`, `note_en`, `language`, `ward`, optional `photo`) -> runs `check_photo()` -> `classify()` -> `find_duplicate()` -> creates/merges ticket
+- `POST /reports` — multipart form (`lat`, `lng`, `note`, `note_en`, `language`, `ward`, optional `photo`) -> extracts EXIF via `exifread`, runs `check_photo()` -> `classify()` -> `find_duplicate()` -> creates/merges ticket; returns `{report, ticket, decision_reasons, exif, photo_check, classification, dedupe}`
+- `POST /transcribe` — multipart form (`audio`: `.webm` or `.wav`) -> transcribes verbatim in spoken language via `google-genai` (`LLM_MODEL`); returns `{transcript, language, language_name, model}` or explicit 400/429/503/504 error for typed fallback
 - `GET /tickets` — list tickets sorted by `priority DESC` (optional query filters: `status`, `category`, `danger`)
 - `GET /tickets/{id}` — ticket details + attached reports (with soft fake flags and photo URLs)
 - `PATCH /tickets/{id}` — update `status`, `resolution_note`, `ward`, optional `after_photo` (supports JSON or multipart form)
 - `GET /review-queue` — tickets needing review (`needs_review == True` or `status == "needs_review"`) or carrying flagged reports
 - `POST /review/{ticket_id}` — officer review decision (`action`: `approve` | `merge` | `reject`, optional `target_ticket_id`, `category`, `severity`, `note`)
 - `POST /seed/reset` — resets DB and loads starter demo tickets
+- `POST /seed/scenario` — runs all reports from `seed/` through the real pipeline, caching `classify()` results by image SHA-256 hash (`?use_cache=true&reset=true`)
 - Static files: `/uploads/...` served from `uploads/`

@@ -3,12 +3,17 @@
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
+from sqlalchemy import text
 from sqlmodel import Field, Session, SQLModel, create_engine
 
-load_dotenv()
+# Load backend/.env first, then project root .env if present (override=False preserves shell env).
+_BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(_BACKEND_DIR / ".env")
+load_dotenv(_BACKEND_DIR.parent / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./civic.db")
 
@@ -43,6 +48,7 @@ class Ticket(SQLModel, table=True):
     priority: float = Field(default=0.0, index=True)
     sla_hours: int = Field(default=168)
     sla_deadline: datetime
+    sla_breached: bool = Field(default=False, index=True)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     resolved_at: Optional[datetime] = None
@@ -79,8 +85,16 @@ class Report(SQLModel, table=True):
 
 
 def create_db_and_tables(target_engine=None) -> None:
-    """Create SQLite tables if they do not exist yet."""
-    SQLModel.metadata.create_all(target_engine or engine)
+    """Create SQLite tables and add missing columns on existing local dev databases."""
+    eng = target_engine or engine
+    SQLModel.metadata.create_all(eng)
+    if str(eng.url).startswith("sqlite"):
+        with eng.begin() as conn:
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(ticket)")).fetchall()}
+            if "sla_breached" not in cols:
+                conn.execute(
+                    text("ALTER TABLE ticket ADD COLUMN sla_breached BOOLEAN NOT NULL DEFAULT 0")
+                )
 
 
 def get_session():
@@ -96,9 +110,23 @@ def _safe_json_loads(raw: str, fallback):
         return fallback
 
 
+def _as_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def _iso_utc(dt: datetime) -> str:
-    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
-    return aware.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return _as_utc(dt).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def is_ticket_sla_breached(ticket: Ticket, now: Optional[datetime] = None) -> bool:
+    """Return True when SLA deadline has passed before resolution (rejected tickets never breach)."""
+    if ticket.status == "rejected":
+        return False
+    current = _as_utc(now or utcnow())
+    deadline = _as_utc(ticket.sla_deadline)
+    if ticket.status == "resolved" and ticket.resolved_at is not None:
+        return _as_utc(ticket.resolved_at) > deadline
+    return current > deadline
 
 
 def report_to_dict(report: Report) -> dict:
@@ -131,6 +159,9 @@ def report_to_dict(report: Report) -> dict:
 
 def ticket_to_dict(ticket: Ticket, reports: Optional[list[Report]] = None) -> dict:
     """Serialize a Ticket row and optionally embed its linked citizen reports."""
+    priority_val = round(ticket.priority, 2)
+    sla_iso = _iso_utc(ticket.sla_deadline)
+    sla_breached = is_ticket_sla_breached(ticket)
     payload = {
         "id": ticket.id,
         "title": ticket.title,
@@ -147,9 +178,12 @@ def ticket_to_dict(ticket: Ticket, reports: Optional[list[Report]] = None) -> di
         "address_hint": ticket.address_hint,
         "ward": ticket.ward,
         "report_count": ticket.report_count,
-        "priority": round(ticket.priority, 2),
+        "priority": priority_val,
+        "priority_score": priority_val,
         "sla_hours": ticket.sla_hours,
-        "sla_deadline": _iso_utc(ticket.sla_deadline),
+        "sla_deadline": sla_iso,
+        "sla_due": sla_iso,
+        "sla_breached": sla_breached,
         "created_at": _iso_utc(ticket.created_at),
         "updated_at": _iso_utc(ticket.updated_at),
         "resolved_at": _iso_utc(ticket.resolved_at) if ticket.resolved_at else None,

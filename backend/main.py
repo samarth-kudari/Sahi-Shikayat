@@ -1,8 +1,10 @@
 """FastAPI application entrypoint for Sahi-Shikayat civic issue triage."""
 
 import json
+import math
 import uuid
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -24,13 +26,17 @@ from backend.pipeline import (
     CATEGORIES,
     DANGER_CATEGORIES,
     VALID_STATUSES,
+    TranscriptionError,
     compute_sla_hours,
     process_report,
     refresh_ticket_priority,
+    transcribe_audio,
 )
-from backend.seed import reset_and_seed
+from backend.seed import load_seed_scenario, reset_and_seed
 
 UPLOADS_DIR = Path("uploads")
+SEED_DIR = Path("seed")
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -54,7 +60,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
     ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -77,6 +86,8 @@ def _save_upload(upload: Optional[UploadFile], raw_bytes: bytes) -> str:
     """Persist uploaded bytes under uploads/ with a collision-safe filename."""
     if upload is None or not raw_bytes:
         return ""
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 15 MB limit.")
     suffix = Path(upload.filename or "photo.jpg").suffix or ".jpg"
     safe_suffix = "".join(ch for ch in suffix if ch.isalnum() or ch == ".")[:10] or ".jpg"
     filename = f"{uuid.uuid4().hex}{safe_suffix}"
@@ -85,9 +96,36 @@ def _save_upload(upload: Optional[UploadFile], raw_bytes: bytes) -> str:
     return f"/uploads/{filename}"
 
 
+def _resolve_audio_mime(upload: UploadFile) -> str:
+    """Normalize uploaded audio MIME type to audio/webm or audio/wav, rejecting unsupported types."""
+    raw_ct = (upload.content_type or "").split(";")[0].strip().lower()
+    ext = Path(upload.filename or "").suffix.lower()
+    if raw_ct in {"audio/webm", "video/webm"} or ext == ".webm":
+        return "audio/webm"
+    if raw_ct in {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"} or ext == ".wav":
+        return "audio/wav"
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported audio format. Please upload a .webm or .wav recording.",
+    )
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/transcribe")
+async def transcribe_endpoint(audio: UploadFile = File(...)) -> dict:
+    """Transcribe a webm/wav voice note in its exact spoken language via Gemini."""
+    mime_type = _resolve_audio_mime(audio)
+    audio_bytes = await audio.read()
+    if len(audio_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded audio exceeds 15 MB limit.")
+    try:
+        return transcribe_audio(audio_bytes, mime_type)
+    except TranscriptionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
 @app.post("/reports")
@@ -103,6 +141,8 @@ async def create_report(
     session: Session = Depends(get_session),
 ) -> dict:
     """Accept a citizen complaint (GPS + note + optional photo) and run the triage pipeline."""
+    if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
+        raise HTTPException(status_code=422, detail="lat/lng coordinates are out of valid range")
     image_bytes = await photo.read() if photo is not None else b""
     photo_url = _save_upload(photo, image_bytes)
     return process_report(
@@ -176,21 +216,32 @@ async def update_ticket(
         if maybe_file is not None and hasattr(maybe_file, "read"):
             after_photo = maybe_file  # type: ignore[assignment]
     else:
-        try:
-            data = await request.json()
-        except Exception:
+        raw_body = await request.body()
+        if raw_body.strip():
+            try:
+                data = json.loads(raw_body)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=400, detail="JSON body must be an object")
+        else:
             data = {}
 
+    now = utcnow()
     if "status" in data and data["status"] is not None:
-        new_status = str(data["status"])
+        new_status = str(data["status"]).strip().lower()
         if new_status not in VALID_STATUSES:
             raise HTTPException(status_code=400, detail=f"Invalid status: {new_status}")
         ticket.status = new_status
         if new_status == "resolved":
-            ticket.resolved_at = utcnow()
+            ticket.resolved_at = ticket.resolved_at or now
             ticket.needs_review = False
-        elif new_status in {"open", "in_progress"}:
+        elif new_status in {"open", "assigned", "in_progress"}:
+            ticket.resolved_at = None
             ticket.needs_review = False
+        elif new_status == "needs_review":
+            ticket.resolved_at = None
+            ticket.needs_review = True
 
     if "resolution_note" in data and data["resolution_note"] is not None:
         ticket.resolution_note = str(data["resolution_note"])
@@ -200,12 +251,14 @@ async def update_ticket(
 
     if after_photo is not None:
         raw_bytes = await after_photo.read()
+        if after_photo.filename and not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded after_photo is empty")
         saved_url = _save_upload(after_photo, raw_bytes)
         if saved_url:
             ticket.after_photo_url = saved_url
 
-    ticket.updated_at = utcnow()
-    refresh_ticket_priority(ticket)
+    ticket.updated_at = now
+    refresh_ticket_priority(ticket, now=now)
     session.add(ticket)
     session.commit()
     session.refresh(ticket)
@@ -234,7 +287,7 @@ def get_review_queue(session: Session = Depends(get_session)) -> list[dict]:
     now = utcnow()
     queued: list[Ticket] = []
     for t in tickets:
-        if t.status == "rejected":
+        if t.status in {"resolved", "rejected"}:
             continue
         if t.needs_review or t.status == "needs_review" or (t.id in flagged_ticket_ids):
             refresh_ticket_priority(t, now=now)
@@ -268,6 +321,7 @@ def review_ticket(
             ticket.severity = max(1, min(5, decision.severity))
         ticket.danger = ticket.danger or (ticket.category in DANGER_CATEGORIES)
         ticket.sla_hours = compute_sla_hours(ticket.severity, ticket.danger)
+        ticket.sla_deadline = ticket.created_at + timedelta(hours=ticket.sla_hours)
         ticket.status = "open"
         ticket.needs_review = False
         if decision.note:
@@ -297,7 +351,12 @@ def review_ticket(
         target.report_count += ticket.report_count
         target.danger = target.danger or ticket.danger
         target.severity = max(target.severity, ticket.severity)
-        target.sla_hours = compute_sla_hours(target.severity, target.danger)
+        new_sla_hours = compute_sla_hours(target.severity, target.danger)
+        if new_sla_hours < target.sla_hours:
+            target.sla_hours = new_sla_hours
+            target.sla_deadline = target.created_at + timedelta(hours=new_sla_hours)
+        if not target.primary_photo_url and ticket.primary_photo_url:
+            target.primary_photo_url = ticket.primary_photo_url
         target.updated_at = now
         refresh_ticket_priority(target, now=now)
         session.add(target)
@@ -325,3 +384,24 @@ def review_ticket(
 def seed_reset(session: Session = Depends(get_session)) -> dict:
     """Reset SQLite tables and load starter demo tickets."""
     return reset_and_seed(session)
+
+
+@app.post("/seed/scenario")
+def seed_scenario(
+    use_cache: bool = Query(default=True),
+    reset: bool = Query(default=True),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Run all reports from seed/ through the real pipeline, caching classify() by image hash."""
+    try:
+        return load_seed_scenario(
+            session,
+            seed_dir=SEED_DIR,
+            uploads_dir=UPLOADS_DIR,
+            use_cache=use_cache,
+            reset=reset,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

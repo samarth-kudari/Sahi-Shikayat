@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sahi-shikayat-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: DATABASE_URL
+        value: sqlite:///./civic.db

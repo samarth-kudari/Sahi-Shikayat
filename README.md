@@ -4,6 +4,21 @@ Civic issue triage that fights duplicates and fake/reused photos.
 
 See [SPEC.md](./SPEC.md) for the shared P1–P4 contracts, SLA rules, priority formula, and API details.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Citizen["Citizen PWA (Photo, GPS, Voice/Text)"] -->|"POST /transcribe (optional)"| API["FastAPI Backend (main.py + pipeline.py)"]
+    Citizen -->|"POST /reports"| API
+    API -->|"EXIF + hash + GPS"| PhotoCheck["Fake-Photo Check (photo_check.py + exifread)"]
+    API -->|"Image + note"| Classifier["AI Classifier (classifier.py + llm.py / Gemini)"]
+    PhotoCheck --> Dedupe["Deduplication Engine (dedupe.py)"]
+    Classifier --> Dedupe
+    Dedupe -->|"new / merge / review + SLA + priority"| DB["SQLite Database (Ticket & Report + /uploads)"]
+    DB -->|"GET /tickets, GET /review-queue"| Dashboard["Public Map & Ward Officer Dashboard"]
+    Dashboard -->|"PATCH /tickets/{id} + after_photo, POST /review/{id}"| API
+```
+
 ## Backend Setup & Run (Windows PowerShell)
 
 ```powershell
@@ -56,4 +71,20 @@ curl http://localhost:8000/review-queue
 curl -X POST http://localhost:8000/review/3 \
   -H "Content-Type: application/json" \
   -d '{"action":"approve","note":"Verified pothole"}'
+
+# 9. Transcribe voice note (webm or wav, verbatim spoken language)
+curl -X POST http://localhost:8000/transcribe \
+  -F "audio=@voice_note.webm"
+
+# 10. Run demo scenario from seed/ through real pipeline (image-hash cached)
+curl -X POST http://localhost:8000/seed/scenario
 ```
+
+## Deploy (Docker / Render)
+
+- Build & run locally with Docker:
+  ```bash
+  docker build -t sahi-shikayat-api .
+  docker run -p 8000:8000 --env-file .env sahi-shikayat-api
+  ```
+- Deploy on Render using [render.yaml](./render.yaml) (set `LLM_API_KEY` and `LLM_MODEL` in Render environment settings).
