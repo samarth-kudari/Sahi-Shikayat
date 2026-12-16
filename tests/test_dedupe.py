@@ -426,3 +426,21 @@ def test_tuning_sweep_metrics_and_markdown_table():
     table = format_markdown_table(run_sweep(enriched, distances=(30.0, 50.0), similarities=(0.72, 0.78)))
     assert "| Distance (m) | Similarity |" in table
     assert "False-Merge Rate" in table
+
+
+def test_get_llm_config_validates_missing_env_vars(monkeypatch):
+    monkeypatch.setattr(dedupe, "load_dotenv", lambda *_args, **_kwargs: False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    with pytest.raises(RuntimeError, match="LLM_API_KEY"):
+        dedupe._get_llm_config()
+
+    monkeypatch.setenv("LLM_API_KEY", "dummy-test-key")
+    with pytest.raises(RuntimeError, match="LLM_MODEL"):
+        dedupe._get_llm_config()
+
+    monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")
+    api_key, model_name, _, _ = dedupe._get_llm_config()
+    assert api_key == "dummy-test-key"
+    assert model_name == "gemini-2.5-flash"

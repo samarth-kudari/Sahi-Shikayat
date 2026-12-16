@@ -10,11 +10,15 @@ Follows SPEC.md contract:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any, Callable
+
+from dotenv import load_dotenv
 
 # Named thresholds and configuration constants (easy to tune & defend in Q&A).
 MAX_DISTANCE_M = 50.0
@@ -138,7 +142,15 @@ def _parse_judge_response(raw_response: Any) -> dict[str, Any] | None:
         try:
             parsed = json.loads(cleaned)
         except json.JSONDecodeError:
-            return None
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end > start:
+                try:
+                    parsed = json.loads(cleaned[start : end + 1])
+                except json.JSONDecodeError:
+                    return None
+            else:
+                return None
 
     if not isinstance(parsed, dict) or "same_issue" not in parsed:
         return None
@@ -149,18 +161,103 @@ def _parse_judge_response(raw_response: Any) -> dict[str, Any] | None:
     return {"same_issue": parsed["same_issue"], "reason": reason}
 
 
+def _get_llm_config() -> tuple[str, str, str, str]:
+    """Load LLM credentials from backend/.env; raise clear errors naming missing vars."""
+    backend_env = Path(__file__).with_name(".env")
+    if backend_env.is_file():
+        load_dotenv(backend_env, override=False)
+    load_dotenv(override=False)
+
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("Missing required environment variable: LLM_API_KEY")
+
+    model_name = os.getenv("LLM_MODEL", "").strip()
+    if not model_name:
+        raise RuntimeError("Missing required environment variable: LLM_MODEL")
+
+    nvidia_key = os.getenv("NVIDIA_API_KEY", "").strip()
+    nvidia_model = os.getenv("NVIDIA_MODEL", "").strip()
+    return api_key, model_name, nvidia_key, nvidia_model
+
+
+def _call_gemini_vision(
+    image_a: bytes, image_b: bytes, prompt: str, *, api_key: str, model_name: str
+) -> dict[str, Any] | None:
+    """Compare two photos via google-genai SDK using configured LLM_API_KEY and LLM_MODEL."""
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[
+            prompt,
+            types.Part.from_bytes(data=image_a, mime_type="image/jpeg"),
+            types.Part.from_bytes(data=image_b, mime_type="image/jpeg"),
+        ],
+    )
+    return _parse_judge_response(getattr(response, "text", None))
+
+
+def _call_nvidia_vision(
+    image_a: bytes, image_b: bytes, prompt: str, *, api_key: str, model_name: str
+) -> dict[str, Any] | None:
+    """Fallback vision comparison via NVIDIA NIM OpenAI-compatible chat endpoint."""
+    import httpx
+
+    b64_a = base64.b64encode(image_a).decode("ascii")
+    b64_b = base64.b64encode(image_b).decode("ascii")
+    resp = httpx.post(
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "model": model_name,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_a}"}},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_b}"}},
+                    ],
+                }
+            ],
+            "max_tokens": 1500,
+            "temperature": 0.0,
+        },
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    message = resp.json()["choices"][0]["message"]
+    content = message.get("content") or message.get("reasoning_content") or ""
+    return _parse_judge_response(content)
+
+
 def _call_llm_vision_judge(image_a: bytes, image_b: bytes) -> dict[str, Any] | None:
-    """Invoke P2's backend/llm.py vision judge if available and configured."""
+    """Invoke P2's backend/llm.py if available, else Gemini with NVIDIA fallback."""
     try:
         from backend import llm as llm_module  # type: ignore[import-not-found]
     except ImportError:
-        return None
+        llm_module = None
 
-    for fn_name in ("judge_same_issue", "compare_issue_photos", "call_vision_json"):
-        fn = getattr(llm_module, fn_name, None)
-        if callable(fn):
-            return _parse_judge_response(fn(image_a, image_b, VISION_JUDGE_PROMPT))
-    return None
+    if llm_module is not None:
+        for fn_name in ("judge_same_issue", "compare_issue_photos", "call_vision_json"):
+            fn = getattr(llm_module, fn_name, None)
+            if callable(fn):
+                return _parse_judge_response(fn(image_a, image_b, VISION_JUDGE_PROMPT))
+
+    api_key, model_name, nvidia_key, nvidia_model = _get_llm_config()
+    try:
+        return _call_gemini_vision(
+            image_a, image_b, VISION_JUDGE_PROMPT, api_key=api_key, model_name=model_name
+        )
+    except Exception:
+        if nvidia_key and nvidia_model:
+            return _call_nvidia_vision(
+                image_a, image_b, VISION_JUDGE_PROMPT, api_key=nvidia_key, model_name=nvidia_model
+            )
+        raise
 
 
 def _run_borderline_judge(
