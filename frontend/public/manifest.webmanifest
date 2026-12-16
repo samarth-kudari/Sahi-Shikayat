@@ -1,0 +1,17 @@
+{
+  "name": "Sahi Shikayat — Civic Issue Triage",
+  "short_name": "Sahi Shikayat",
+  "description": "Report civic issues with photo, GPS, and multilingual text or voice notes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#0f4c81",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
